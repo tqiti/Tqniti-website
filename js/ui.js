@@ -1,5 +1,5 @@
 // أدوات واجهة مشتركة لصفحات الدخول والتسجيل ولوحة التحكم
-export const ROLES = { student: 'طالب', teacher: 'معلم', school: 'مدرسة', admin: 'مدير النظام' };
+export const ROLES = { student: 'طالب', parent: 'ولي أمر', teacher: 'معلم', school: 'مدرسة', admin: 'مدير النظام' };
 export const STATUS = { active: 'مفعّل', pending: 'بانتظار الموافقة', suspended: 'موقوف' };
 export const GRADES = { 3: 'الثالث الابتدائي', 6: 'السادس الابتدائي', 9: 'الثالث المتوسط' };
 export const SUBJECTS = { math: 'الرياضيات', reading: 'القراءة', science: 'العلوم' };
@@ -85,4 +85,25 @@ export function planState(school) {
   const until = toDate(school.planUntil);
   const days = until ? Math.ceil((until - Date.now()) / 864e5) : null;
   return { set: true, plan: school.plan, name: P.name, until, days, active: !until || days > 0, limit: P.limit, requested: school.requestedPlan };
+}
+
+// ---------- ربط ولي الأمر ----------
+export const LINK_DAYS = 7;
+const CODE_ALPH = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // دون 0/O و1/I/L
+export const newLinkCode = () => Array.from(crypto.getRandomValues(new Uint32Array(8)), x => CODE_ALPH[x % CODE_ALPH.length]).join('');
+export const normCode = c => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+// يربط ولي الأمر الحالي بالطالب صاحب الرمز. يعيد { studentId, studentName } أو يرمي خطأً برسالة عربية.
+export async function linkChild({ db, F, uid, name }, rawCode) {
+  const code = normCode(rawCode);
+  if (code.length < 8) throw new Error('الرمز يتكون من ٨ أحرف وأرقام. تأكد منه.');
+  let snap;
+  try { snap = await F.getDoc(F.doc(db, 'parentCodes', code)); } catch (e) { snap = null; }
+  if (!snap || !snap.exists()) throw new Error('الرمز غير صحيح. اطلب من ابنك رمزاً جديداً من حسابه.');
+  const c = snap.data();
+  if (toDate(c.expiresAt) < new Date()) throw new Error('انتهت صلاحية الرمز. اطلب من ابنك رمزاً جديداً.');
+  await F.setDoc(F.doc(db, 'parentLinks', `${uid}_${c.studentId}`), {
+    parentId: uid, parentName: name || '', studentId: c.studentId, studentName: c.studentName || '', code, createdAt: F.serverTimestamp()
+  });
+  return { studentId: c.studentId, studentName: c.studentName };
 }

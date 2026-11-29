@@ -1,6 +1,6 @@
 // لوحة التحكم: واجهة مختلفة لكل دور (طالب، معلم، مدرسة، مدير النظام)
 import { configured, db, F, onUser, logout, errorText, createAccount, changePassword, USER_DOMAIN, usernameOf } from './fb.js';
-import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, planState } from './ui.js';
+import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, planState, LINK_DAYS, newLinkCode, linkChild } from './ui.js';
 import { pickQuestions, availableCount } from './exam-common.js';
 
 const BANK = window.NAFES_BANK || {};
@@ -211,7 +211,118 @@ async function studentView(me) {
         : h('p', { class: 'ok' }, 'أحسنت! لا توجد معايير دون ٦٠٪ في نتائجك.')) : null;
     })(),
     panel('مستواك في كل معيار', null, subjectReport(results)),
-    panel('سجل الاختبارات', null, resultsTable(results, { showStudent: false })));
+    panel('سجل الاختبارات', null, resultsTable(results, { showStudent: false })),
+    await parentLinkPanel(me));
+}
+
+// ---------- ولي الأمر ----------
+// لوحة الطالب: إنشاء رمز ربط لولي الأمر، وعرض أولياء الأمور المرتبطين وإلغاء ربطهم
+async function parentLinkPanel(me) {
+  let codes, links;
+  try {
+    [codes, links] = await Promise.all([
+      list(F.query(col('parentCodes'), F.where('studentId', '==', me.uid))),
+      list(F.query(col('parentLinks'), F.where('studentId', '==', me.uid)))
+    ]);
+  } catch (e) { console.warn('parent links unavailable', e); return null; }
+  const box = h('div');
+  const draw = () => {
+    const live = codes.filter(c => toDate(c.expiresAt) > new Date()).sort(byDateDesc)[0];
+    const gen = h('button', { type: 'button', class: 'btn btn--xs btn--primary' }, live ? 'رمز جديد' : 'إنشاء رمز الربط');
+    gen.addEventListener('click', async () => {
+      gen.disabled = true;
+      try {
+        await Promise.all(codes.map(c => F.deleteDoc(F.doc(db, 'parentCodes', c.id)).catch(() => {})));
+        const id = newLinkCode(), expiresAt = new Date(Date.now() + LINK_DAYS * 864e5);
+        await F.setDoc(F.doc(db, 'parentCodes', id), { studentId: me.uid, studentName: me.name || '', expiresAt: F.Timestamp.fromDate(expiresAt), createdAt: F.serverTimestamp() });
+        codes = [{ id, expiresAt, createdAt: new Date() }];
+        draw();
+      } catch (e) { console.error(e); alert(errorText(e)); gen.disabled = false; }
+    });
+    box.replaceChildren(
+      h('p', { class: 'muted' }, 'أعطِ هذا الرمز لولي أمرك؛ يدخله في حسابه فيتابع نتائجك ومستواك. الرمز صالح ٧ أيام، ويمكن أن يستخدمه الأب والأم معاً.'),
+      live ? h('div', { class: 'link-code' }, h('code', { dir: 'ltr' }, live.id.replace(/(.{4})/, '$1-')), h('small', { class: 'muted' }, `صالح حتى ${dateText(live.expiresAt)}`)) : null,
+      h('div', { class: 'add-form__actions' }, gen),
+      h('h3', null, 'أولياء الأمور المرتبطون'),
+      table([['الاسم', l => l.parentName || '—'], ['منذ', l => dateText(l.createdAt)],
+        ['', l => h('button', { type: 'button', class: 'btn btn--xs btn--danger', onclick: async e => {
+          if (!confirm(`إلغاء ربط «${l.parentName}»؟ لن يرى نتائجك بعد ذلك.`)) return;
+          e.target.disabled = true;
+          try { await F.deleteDoc(F.doc(db, 'parentLinks', l.id)); links.splice(links.indexOf(l), 1); draw(); }
+          catch (err) { alert(errorText(err)); e.target.disabled = false; }
+        } }, 'إلغاء الربط')]], links, 'لا يوجد ولي أمر مرتبط بحسابك بعد.'));
+  };
+  draw();
+  return panel('👨‍👩‍👧 ربط ولي الأمر', null, box);
+}
+
+function linkForm(me, onLinked) {
+  const input = h('input', { type: 'text', id: 'childCode', dir: 'ltr', maxlength: 12, placeholder: 'مثال: ABCD-2345', autocomplete: 'off' });
+  const msg = h('p', { class: 'form__msg', role: 'status', 'aria-live': 'polite' });
+  const go = h('button', { type: 'button', class: 'btn btn--primary' }, 'ربط');
+  go.addEventListener('click', async () => {
+    go.disabled = true; msg.textContent = 'جارٍ الربط…'; msg.className = 'form__msg';
+    try {
+      const c = await linkChild({ db, F, uid: me.uid, name: me.name }, input.value);
+      msg.textContent = `✔ تم ربط حسابك بـ ${c.studentName}.`; msg.className = 'form__msg ok';
+      input.value = '';
+      setTimeout(onLinked, 900);
+    } catch (e) { console.error(e); msg.textContent = e.code ? errorText(e) : e.message; msg.className = 'form__msg err'; }
+    go.disabled = false;
+  });
+  return h('div', { class: 'add-form' },
+    h('label', null, 'رمز الربط من حساب ابنك', input),
+    h('div', { class: 'add-form__actions' }, go, msg),
+    h('p', { class: 'hint' }, 'يجد ابنك الرمز في لوحة التحكم من حسابه، في قسم «ربط ولي الأمر» ← «إنشاء رمز الربط». إذا كان حسابه من المدرسة فاطلب منه الدخول بالاسم وكلمة المرور المطبوعين على بطاقته.'));
+}
+
+async function parentView(me) {
+  const links = (await list(F.query(col('parentLinks'), F.where('parentId', '==', me.uid)))).sort(byDateDesc);
+  const kids = await Promise.all(links.map(async l => {
+    const [u, rs] = await Promise.all([
+      F.getDoc(F.doc(db, 'users', l.studentId)).then(d => d.exists() ? { id: d.id, ...d.data() } : null).catch(() => null),
+      list(F.query(col('results'), F.where('uid', '==', l.studentId))).catch(() => [])
+    ]);
+    return { link: l, user: u || { id: l.studentId, name: l.studentName }, results: rs.sort(byDateDesc) };
+  }));
+  const rerender = () => parentView(me);
+  const addBox = panel('➕ ربط ابن أو ابنة', null, linkForm(me, rerender));
+  const childCard = k => {
+    const rs = k.results, s = k.user;
+    const best = rs.length ? Math.max(...rs.map(r => r.pct)) : null;
+    const last = rs[0];
+    const weak = Object.keys(SUBJECTS).flatMap(sj => weakDomains(rs, sj).map(w => ({ sj, ...w })));
+    const since = new Date(Date.now() - 7 * 864e5);
+    const week = rs.filter(r => toDate(r.createdAt) > since).length;
+    const unlink = h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: async e => {
+      if (!confirm(`إلغاء متابعة «${s.name}»؟`)) return;
+      e.target.disabled = true;
+      try { await F.deleteDoc(F.doc(db, 'parentLinks', k.link.id)); rerender(); } catch (err) { alert(errorText(err)); e.target.disabled = false; }
+    } }, 'إلغاء المتابعة');
+    return h('section', { class: 'panel child' },
+      h('div', { class: 'panel__head' },
+        h('div', null, h('h2', null, `🎓 ${s.name}`), h('p', { class: 'muted' }, [s.grade ? `الصف ${gradeText(s.grade)}` : '', s.schoolName || 'حساب مستقل'].filter(Boolean).join(' · '))),
+        h('div', { class: 'panel__actions' },
+          h('button', { type: 'button', class: 'btn btn--xs btn--primary', onclick: () => reportDialog(s, rs, [], s.schoolName || '') }, '📄 التقرير الكامل'), unlink)),
+      statCards([['📝', 'الاختبارات', rs.length], ['📊', 'المتوسط', pctText(avg(rs))], ['🏆', 'أفضل نتيجة', pctText(best)], ['📅', 'اختبارات هذا الأسبوع', week]]),
+      !rs.length ? h('div', { class: 'notice' }, h('b', null, 'لم يؤدِّ أي اختبار بعد.'), h('p', null, 'شجّعه على التدرّب من صفحة الاختبارات المحاكية، ولو ١٠ أسئلة يومياً.'))
+        : h('div', { class: 'parent-tips' },
+          last ? h('p', null, 'آخر اختبار: ', h('b', null, `${SUBJECTS[last.subject] || ''} `), pctB(last.pct), h('span', { class: 'muted' }, ` · ${dateText(last.createdAt)}`)) : null,
+          weak.length ? h('div', { class: 'notice notice--warn' }, h('b', null, 'مهارات يحتاج إلى دعمك فيها:'),
+            h('ul', { class: 'weak-list' }, weak.map(w => h('li', null, h('b', null, domainName(w.sj, w.d)), ` (${SUBJECTS[w.sj]}) `, pctB(w.p)))),
+            h('p', null, 'اقترح عليه التدرّب على هذه المعايير تحديداً من صفحة التدريب، وناقش معه الأسئلة التي أخطأ فيها.'))
+            : h('div', { class: 'notice notice--ok' }, h('b', null, 'أداء جيد: لا توجد مهارات دون ٦٠٪. 👏'))),
+      rs.length ? h('details', { class: 'child__more' }, h('summary', null, 'المستوى في كل معيار وسجل الاختبارات'),
+        subjectReport(rs), resultsTable(rs.slice(0, 30), { showStudent: false })) : null);
+  };
+  show(
+    h('div', { class: 'dash__head' },
+      h('div', null, h('h1', null, `أهلاً ${me.name} 👋`), h('p', { class: 'muted' }, 'تابع مستوى أبنائك ونتائجهم والمهارات التي يحتاجون إلى دعمك فيها.')),
+      h('a', { class: 'btn btn--ghost', href: 'index.html#practice' }, 'صفحة التدريب')),
+    kids.length ? statCards([['👨‍👩‍👧', 'الأبناء', kids.length], ['📝', 'مجموع الاختبارات', kids.reduce((n, k) => n + k.results.length, 0)]]) : null,
+    ...kids.map(childCard),
+    kids.length ? null : message('👨‍👩‍👧', 'اربط حساب ابنك', 'اطلب من ابنك رمز الربط من حسابه، ثم أدخله أدناه لتتابع نتائجه.'),
+    addBox);
 }
 
 function rulesNotice(what) {
@@ -949,7 +1060,7 @@ function passwordDialog() {
   dlg.showModal();
 }
 
-const VIEWS = { student: studentView, teacher: teacherView, school: schoolView, admin: adminView };
+const VIEWS = { student: studentView, parent: parentView, teacher: teacherView, school: schoolView, admin: adminView };
 
 // ---------- Boot ----------
 if (!configured) {

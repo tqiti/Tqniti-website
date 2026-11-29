@@ -736,3 +736,13 @@ h1, h2, .section__head h2 { font-family: "El Messiri", "Tajawal", sans-serif; }
 @media (max-width: 640px) { .sub-grid { grid-template-columns: 1fr; } }
 .plan-pick { display: grid; gap: 6px; }
 .sub-panel select { padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--text); font: inherit; max-width: 100%; }
+
+/* ---------- ولي الأمر ---------- */
+.link-code { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 10px 0; }
+.link-code code { font-size: 1.7rem; font-weight: 800; letter-spacing: .18em; padding: 8px 18px; border-radius: 12px; border: 2px dashed var(--gold); background: rgba(201,162,74,.08); color: var(--text); }
+.child .panel__head { align-items: flex-start; }
+.child .panel__head p { margin: 0; }
+.parent-tips { display: grid; gap: 12px; margin-top: 14px; }
+.child__more { margin-top: 14px; }
+.child__more summary { cursor: pointer; font-weight: 700; color: var(--primary); margin-bottom: 12px; }
+.cards.join { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }

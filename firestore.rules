@@ -1,7 +1,7 @@
 rules_version = '2';
 
 // قواعد أمان قاعدة بيانات «إنجاز نافس»
-// الأدوار: student (طالب) · teacher (معلم) · school (مدرسة) · admin (مدير النظام)
+// الأدوار: student (طالب) · parent (ولي أمر) · teacher (معلم) · school (مدرسة) · admin (مدير النظام)
 // الحالات: active (مفعّل) · pending (بانتظار الموافقة) · suspended (موقوف)
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -21,6 +21,8 @@ service cloud.firestore {
       return !('plan' in get(/databases/$(database)/documents/schools/$(sid)).data)
         || get(/databases/$(database)/documents/schools/$(sid)).data.planUntil > request.time;
     }
+    // ولي الأمر مرتبط بابنه عبر مستند parentLinks/{ولي الأمر}_{الطالب}
+    function parentOf(sid) { return isRole('parent') && exists(/databases/$(database)/documents/parentLinks/$(request.auth.uid + '_' + sid)); }
     function planKeys() { return ['trial', 'teacher', 'school', 'premium', 'enterprise']; }
 
     // ---------- المستخدمون ----------
@@ -30,6 +32,7 @@ service cloud.firestore {
         || isAdmin()
         || (isRole('school') && resource.data.schoolId == request.auth.uid)
         || (isRole('teacher') && me().schoolId != '' && resource.data.schoolId == me().schoolId && resource.data.role == 'student')
+        || parentOf(uid)
       );
 
       // التسجيل الذاتي: لا يمكن لأحد أن يسجّل نفسه مديراً، والطالب وحده يُفعَّل مباشرة
@@ -46,6 +49,8 @@ service cloud.firestore {
             && request.resource.data.subject in ['math', 'reading', 'science']
             && activeSchool(request.resource.data.schoolId))
           || (request.resource.data.role == 'school' && request.resource.data.status == 'pending'
+            && request.resource.data.schoolId == '')
+          || (request.resource.data.role == 'parent' && request.resource.data.status == 'active'
             && request.resource.data.schoolId == '')
         );
 
@@ -180,6 +185,7 @@ service cloud.firestore {
         || isAdmin()
         || (isRole('school') && resource.data.schoolId == request.auth.uid)
         || (isRole('teacher') && me().schoolId != '' && resource.data.schoolId == me().schoolId)
+        || parentOf(resource.data.uid)
       );
       // الطالب: تدريب ذاتي، أو حل اختبار مخصص له مرة واحدة (معرّف النتيجة = الاختبار_الطالب)
       allow create: if isRole('student') && validScore()
@@ -204,6 +210,32 @@ service cloud.firestore {
         && request.resource.data.uid in testDoc(request.resource.data.testId).studentIds;
       allow update: if false;
       allow delete: if isAdmin() || (canOwnTests() && resource.data.teacherId == request.auth.uid);
+    }
+      // ---------- ربط ولي الأمر بابنه ----------
+    // ينشئ الطالب رمز ربط سرياً صالحاً ٧ أيام، ويدخله ولي الأمر فيُنشأ الربط. يحذف الطالب أو ولي الأمر الربط متى شاء.
+    match /parentCodes/{code} {
+      allow get: if isRole('parent') || (signedIn() && resource.data.studentId == request.auth.uid);
+      allow list: if signedIn() && resource.data.studentId == request.auth.uid;
+      allow create: if isRole('student') && code.size() >= 8
+        && request.resource.data.keys().hasOnly(['studentId', 'studentName', 'expiresAt', 'createdAt'])
+        && request.resource.data.studentId == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt <= request.time + duration.value(8, 'd');
+      allow update: if false;
+      allow delete: if signedIn() && resource.data.studentId == request.auth.uid;
+    }
+    match /parentLinks/{lid} {
+      allow read: if signedIn() && (resource.data.parentId == request.auth.uid || resource.data.studentId == request.auth.uid || isAdmin());
+      allow create: if isRole('parent')
+        && request.resource.data.keys().hasOnly(['parentId', 'parentName', 'studentId', 'studentName', 'code', 'createdAt'])
+        && request.resource.data.parentId == request.auth.uid
+        && lid == request.auth.uid + '_' + request.resource.data.studentId
+        && request.resource.data.createdAt == request.time
+        && get(/databases/$(database)/documents/parentCodes/$(request.resource.data.code)).data.studentId == request.resource.data.studentId
+        && get(/databases/$(database)/documents/parentCodes/$(request.resource.data.code)).data.expiresAt > request.time;
+      allow update: if false;
+      allow delete: if signedIn() && (resource.data.parentId == request.auth.uid || resource.data.studentId == request.auth.uid || isAdmin());
     }
   }
 }

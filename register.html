@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=El+Messiri:wght@600;700&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=202611291819">
+  <link rel="stylesheet" href="styles.css?v=202611291837">
 </head>
 <body class="page-auth">
   <header class="nav">
@@ -27,6 +27,7 @@
 
       <div class="quiz__tabs role-tabs" role="tablist" aria-label="نوع الحساب">
         <button type="button" class="filter" data-role="student" role="tab">🎒 طالب</button>
+        <button type="button" class="filter" data-role="parent" role="tab">👨‍👩‍👧 ولي أمر</button>
         <button type="button" class="filter" data-role="teacher" role="tab">👩‍🏫 معلم</button>
         <button type="button" class="filter" data-role="school" role="tab">🏫 مدرسة</button>
       </div>
@@ -58,6 +59,11 @@
           </select></label>
         </div>
 
+        <div data-for="parent" class="form__group">
+          <label>رمز ربط الابن (اختياري)<input type="text" name="childCode" dir="ltr" maxlength="12" placeholder="مثال: ABCD-2345" autocomplete="off"></label>
+          <small class="hint">يجده ابنك في لوحة التحكم من حسابه ← «ربط ولي الأمر». يمكنك إضافته لاحقاً، وربط أكثر من ابن.</small>
+        </div>
+
         <div data-for="teacher" class="form__group">
           <label>المادة التي تدرّسها<select name="subject">
             <option value="math">الرياضيات</option>
@@ -83,12 +89,13 @@
 
   <script type="module">
     import { configured, auth, db, A, F, errorText } from './js/fb.js';
-    import { h, setMsg, notConfiguredBox, STAGES, PLANS, PAID_PLANS } from './js/ui.js';
+    import { h, setMsg, notConfiguredBox, STAGES, PLANS, PAID_PLANS, linkChild } from './js/ui.js';
 
     const form = document.getElementById('regForm');
     const msg = document.getElementById('msg');
     const NOTES = {
       student: 'يُفعَّل حساب الطالب مباشرة. اختيار المدرسة اختياري، ويتيح لمعلميك متابعة نتائجك.',
+      parent: 'يُفعَّل حساب ولي الأمر مباشرة. تربط حسابك بابنك برمز يُنشئه من حسابه، فتتابع نتائجه ومستواه والمهارات التي يحتاج إلى دعمك فيها.',
       teacher: 'يُفعَّل حساب المعلم بعد موافقة المدرسة أو إدارة المنصة.',
       school: 'يُفعَّل حساب المدرسة بعد مراجعته من إدارة المنصة.'
     };
@@ -159,11 +166,11 @@
         try {
           const cred = await A.createUserWithEmailAndPassword(auth, v('email'), form.password.value);
           const uid = cred.user.uid;
-          const school = schools.find(s => s.id === v('schoolId'));
+          const school = role === 'student' || role === 'teacher' ? schools.find(s => s.id === v('schoolId')) : null;
           const profile = {
             name: v('name'), email: cred.user.email, phone: v('phone'), role,
-            status: role === 'student' ? 'active' : 'pending',
-            schoolId: role === 'school' ? '' : v('schoolId'),
+            status: role === 'student' || role === 'parent' ? 'active' : 'pending',
+            schoolId: school ? school.id : '',
             schoolName: role === 'school' ? v('schoolName') : (school ? school.name : ''),
             grade: role === 'student' ? Number(form.grade.value) : 0,
             subject: role === 'teacher' ? form.subject.value : '',
@@ -180,6 +187,10 @@
             });
           }
           await batch.commit();
+          if (role === 'parent' && v('childCode')) {
+            try { await linkChild({ db, F, uid, name: profile.name }, v('childCode')); }
+            catch (e) { console.warn(e); alert('أُنشئ حسابك، لكن تعذّر ربط الابن: ' + (e.code ? errorText(e) : e.message) + '\nيمكنك إدخال الرمز من لوحة التحكم.'); }
+          }
           location.replace('dashboard.html');
         } catch (err) {
           console.error(err);
