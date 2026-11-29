@@ -58,6 +58,20 @@ service cloud.firestore {
           || (request.resource.data.role == 'teacher' && request.resource.data.subject in ['math', 'reading', 'science'])
         );
 
+      // المعلم المفعّل ينشئ حسابات طلاب مفعّلة في مدرسته، مرتبطة به
+      allow create: if isRole('teacher') && me().schoolId != ''
+        && request.resource.data.keys().hasOnly(['name', 'email', 'phone', 'role', 'status', 'schoolId', 'schoolName', 'grade', 'subject', 'city', 'stage', 'username', 'createdBy', 'teacherId', 'createdAt'])
+        && request.resource.data.role == 'student'
+        && request.resource.data.status == 'active'
+        && request.resource.data.schoolId == me().schoolId
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.teacherId == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.grade in [3, 6, 9]
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 100
+        && request.resource.data.username is string && request.resource.data.username.matches('^s[0-9]{6}$')
+        && request.resource.data.email == request.resource.data.username + '@accounts.enjaz.invalid';
+
       allow update: if
         // المدير: تغيير الدور والحالة لأي مستخدم
         (isAdmin() && changedOnly(['role', 'status']) && request.resource.data.role in ['student', 'teacher', 'school', 'admin'])
@@ -88,7 +102,15 @@ service cloud.firestore {
     // ---------- بيانات الدخول الأولية للحسابات التي أنشأتها المدرسة ----------
     // تقرؤها المدرسة صاحبة الحساب والمدير فقط، وتُحذف عندما يغيّر صاحب الحساب كلمة مروره.
     match /credentials/{uid} {
-      allow read: if isAdmin() || (isRole('school') && resource.data.schoolId == request.auth.uid);
+      allow read: if isAdmin() || (isRole('school') && resource.data.schoolId == request.auth.uid)
+        || (isRole('teacher') && resource.data.teacherId == request.auth.uid);
+      allow create: if isRole('teacher')
+        && request.resource.data.keys().hasOnly(['username', 'password', 'name', 'role', 'grade', 'subject', 'schoolId', 'teacherId', 'createdAt'])
+        && request.resource.data.teacherId == request.auth.uid
+        && request.resource.data.schoolId == me().schoolId
+        && request.resource.data.createdAt == request.time
+        && getAfter(/databases/$(database)/documents/users/$(uid)).data.teacherId == request.auth.uid
+        && getAfter(/databases/$(database)/documents/users/$(uid)).data.username == request.resource.data.username;
       allow create: if isRole('school')
         && request.resource.data.keys().hasOnly(['username', 'password', 'name', 'role', 'grade', 'subject', 'schoolId', 'createdAt'])
         && request.resource.data.schoolId == request.auth.uid
@@ -100,7 +122,44 @@ service cloud.firestore {
         || (isRole('school') && resource.data.schoolId == request.auth.uid));
     }
 
+    // ---------- اختبارات المعلمين ----------
+    match /tests/{tid} {
+      allow read: if signedIn() && (
+        resource.data.ownerId == request.auth.uid
+        || isAdmin()
+        || (isRole('school') && resource.data.schoolId == request.auth.uid)
+        || (isActive() && request.auth.uid in resource.data.studentIds)
+      );
+      allow create: if isRole('teacher')
+        && request.resource.data.keys().hasOnly(['title', 'subject', 'grade', 'domain', 'items', 'studentIds', 'ownerId', 'ownerName', 'schoolId', 'createdAt'])
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.schoolId == me().schoolId
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.subject in ['math', 'reading', 'science']
+        && request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 80
+        && request.resource.data.items is list && request.resource.data.items.size() > 0 && request.resource.data.items.size() <= 40
+        && request.resource.data.studentIds is list && request.resource.data.studentIds.size() > 0 && request.resource.data.studentIds.size() <= 300;
+      allow update: if isRole('teacher') && resource.data.ownerId == request.auth.uid
+        && changedOnly(['title', 'studentIds'])
+        && request.resource.data.studentIds.size() <= 300;
+      allow delete: if isAdmin() || (isRole('teacher') && resource.data.ownerId == request.auth.uid);
+    }
+
     // ---------- نتائج الاختبارات ----------
+    function resultKeys() {
+      return ['uid', 'schoolId', 'studentName', 'studentGrade', 'subject', 'gradeFilter', 'domainFilter',
+              'score', 'total', 'pct', 'byDomain', 'byLevel', 'durationSec', 'createdAt',
+              'testId', 'teacherId', 'source', 'answers', 'enteredBy'];
+    }
+    function validScore() {
+      return request.resource.data.keys().hasOnly(resultKeys())
+        && request.resource.data.subject in ['math', 'reading', 'science']
+        && request.resource.data.total is int && request.resource.data.total > 0 && request.resource.data.total <= 100
+        && request.resource.data.score is int && request.resource.data.score >= 0 && request.resource.data.score <= request.resource.data.total
+        && request.resource.data.createdAt == request.time;
+    }
+    function testDoc(t) { return get(/databases/$(database)/documents/tests/$(t)).data; }
+
     match /results/{rid} {
       allow read: if signedIn() && (
         resource.data.uid == request.auth.uid
@@ -108,17 +167,29 @@ service cloud.firestore {
         || (isRole('school') && resource.data.schoolId == request.auth.uid)
         || (isRole('teacher') && me().schoolId != '' && resource.data.schoolId == me().schoolId)
       );
-      allow create: if isRole('student')
-        && request.resource.data.keys().hasOnly(['uid', 'schoolId', 'studentName', 'studentGrade', 'subject', 'gradeFilter', 'domainFilter',
-                                                 'score', 'total', 'pct', 'byDomain', 'byLevel', 'durationSec', 'createdAt'])
+      // الطالب: تدريب ذاتي، أو حل اختبار مخصص له مرة واحدة (معرّف النتيجة = الاختبار_الطالب)
+      allow create: if isRole('student') && validScore()
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.schoolId == me().schoolId
-        && request.resource.data.subject in ['math', 'reading', 'science']
-        && request.resource.data.total is int && request.resource.data.total > 0 && request.resource.data.total <= 100
-        && request.resource.data.score is int && request.resource.data.score >= 0 && request.resource.data.score <= request.resource.data.total
-        && request.resource.data.createdAt == request.time;
+        && !('enteredBy' in request.resource.data)
+        && (
+          !('testId' in request.resource.data)
+          || (rid == request.resource.data.testId + '_' + request.auth.uid
+              && request.resource.data.source == 'online'
+              && request.auth.uid in testDoc(request.resource.data.testId).studentIds
+              && request.resource.data.teacherId == testDoc(request.resource.data.testId).ownerId)
+        );
+      // المعلم: نتيجة ورقة إجابة مصحّحة لطالب في اختباره
+      allow create: if isRole('teacher') && validScore()
+        && request.resource.data.source == 'paper'
+        && request.resource.data.enteredBy == request.auth.uid
+        && request.resource.data.teacherId == request.auth.uid
+        && request.resource.data.schoolId == me().schoolId
+        && rid == request.resource.data.testId + '_' + request.resource.data.uid
+        && testDoc(request.resource.data.testId).ownerId == request.auth.uid
+        && request.resource.data.uid in testDoc(request.resource.data.testId).studentIds;
       allow update: if false;
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() || (isRole('teacher') && resource.data.teacherId == request.auth.uid);
     }
   }
 }

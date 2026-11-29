@@ -1,6 +1,7 @@
 // لوحة التحكم: واجهة مختلفة لكل دور (طالب، معلم، مدرسة، مدير النظام)
 import { configured, db, F, onUser, logout, errorText, createAccount, changePassword, USER_DOMAIN, usernameOf } from './fb.js';
-import { h, fmt, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox } from './ui.js';
+import { h, fmt, qN, sN, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox } from './ui.js';
+import { pickQuestions, availableCount } from './exam-common.js';
 
 const BANK = window.NAFES_BANK || {};
 const app = document.getElementById('app');
@@ -136,36 +137,233 @@ function message(icon, title, text, ...extra) {
 
 // ---------- Views ----------
 async function studentView(me) {
-  const results = (await list(F.query(col('results'), F.where('uid', '==', me.uid)))).sort(byDateDesc);
+  const [results, tests] = await Promise.all([
+    list(F.query(col('results'), F.where('uid', '==', me.uid))),
+    list(F.query(col('tests'), F.where('studentIds', 'array-contains', me.uid))).catch(() => [])
+  ]);
+  results.sort(byDateDesc); tests.sort(byDateDesc);
   const best = results.length ? Math.max(...results.map(r => r.pct)) : null;
+  const done = new Map(results.filter(r => r.testId).map(r => [r.testId, r]));
+  const pending = tests.filter(t => !done.has(t.id)).length;
   show(
     h('div', { class: 'dash__head' },
       h('div', null, h('h1', null, `أهلاً ${me.name} 👋`), h('p', { class: 'muted' }, `الصف ${gradeText(me.grade)} · ${me.schoolName || 'حساب مستقل'}`)),
-      h('a', { class: 'btn btn--primary', href: 'index.html#practice' }, 'ابدأ اختباراً جديداً')),
-    statCards([['📝', 'اختبارات منجزة', results.length], ['📊', 'متوسط النسبة', pctText(avg(results))], ['🏆', 'أفضل نتيجة', pctText(best)]]),
+      h('a', { class: 'btn btn--primary', href: 'index.html#practice' }, 'تدرّب الآن')),
+    statCards([['📝', 'اختبارات منجزة', results.length], ['📊', 'متوسط النسبة', pctText(avg(results))], ['🏆', 'أفضل نتيجة', pctText(best)], ['📌', 'اختبارات بانتظارك', pending]]),
+    tests.length ? panel('اختبارات من معلميك', null, table([
+      ['الاختبار', t => t.title], ['المادة', t => SUBJECTS[t.subject] || ''], ['المعلم', t => t.ownerName || '—'], ['الأسئلة', t => fmt(t.items.length)],
+      ['النتيجة', t => done.has(t.id) ? h('b', { class: done.get(t.id).pct >= 80 ? 'ok' : done.get(t.id).pct >= 50 ? 'mid' : 'err' }, pctText(done.get(t.id).pct)) : h('span', { class: 'badge badge--pending' }, 'لم يُحل')],
+      ['', t => h('a', { class: 'btn btn--xs ' + (done.has(t.id) ? 'btn--ghost' : 'btn--primary'), href: `exam.html?id=${encodeURIComponent(t.id)}` }, done.has(t.id) ? 'مراجعة الإجابات' : 'ابدأ الاختبار')]
+    ], tests)) : null,
     panel('مستواك في كل معيار', null, subjectReport(results)),
     panel('سجل الاختبارات', null, resultsTable(results, { showStudent: false })));
 }
 
+function rulesNotice(what) {
+  return panel(what, null, h('div', { class: 'notice' },
+    h('b', null, 'هذه الميزة تحتاج تحديث قواعد الأمان في Firebase.'),
+    h('p', null, 'اطلب من مدير المنصة نشر النسخة الجديدة من ملف firestore.rules، ثم حدّث الصفحة.')));
+}
+
+function credsPanel(creds, schoolName, note) {
+  return panel(fmt(`بيانات الدخول (${creds.length})`),
+    creds.length ? h('div', { class: 'panel__actions' },
+      h('button', { type: 'button', class: 'btn btn--xs btn--primary', onclick: () => printCards(creds, schoolName) }, 'طباعة بطاقات الدخول'),
+      h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: () => credentialsCSV(creds, schoolName) }, 'تنزيل CSV')) : null,
+    h('p', { class: 'muted' }, note),
+    table([
+      ['الاسم', c => h('span', null, c.name, c.fresh ? h('span', { class: 'badge badge--active new-tag' }, 'جديد') : null)],
+      ['النوع', roleDetail],
+      ['اسم المستخدم', c => h('code', { dir: 'ltr' }, c.username)],
+      ['كلمة المرور', c => h('code', { dir: 'ltr' }, c.password)],
+      ['', c => h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: () => printCards([c], schoolName) }, 'طباعة')]
+    ], creds, 'لا توجد حسابات بعد.'));
+}
+
+// تقرير طالب واحد: المتوسط، والمستوى في كل معيار، والمعايير التي تحتاج دعماً، وسجل الاختبارات
+function reportDialog(s, rs, tests, schoolName) {
+  rs = rs.slice().sort(byDateDesc);
+  const title = id => (tests.find(t => t.id === id) || {}).title;
+  const best = rs.length ? Math.max(...rs.map(r => r.pct)) : null;
+  const weak = [];
+  for (const subj of Object.keys(SUBJECTS)) {
+    const dom = {};
+    rs.filter(r => r.subject === subj).forEach(r => Object.entries(r.byDomain || {}).forEach(([d, v]) => { dom[d] = dom[d] || { ok: 0, n: 0 }; dom[d].ok += v.ok; dom[d].n += v.n; }));
+    Object.entries(dom).forEach(([d, v]) => { if (v.n >= 2 && v.ok / v.n < 0.6) weak.push(`${domainName(subj, d)} (${SUBJECTS[subj]}) ${pctText(Math.round(v.ok / v.n * 100))}`); });
+  }
+  const content = h('div', { class: 'report' },
+    h('h2', null, `تقرير الطالب: ${s.name}`),
+    h('p', { class: 'muted' }, `الصف ${gradeText(s.grade)} · ${schoolName}` + (usernameOf(s.email) ? ` · ${usernameOf(s.email)}` : '')),
+    statCards([['📝', 'الاختبارات', rs.length], ['📊', 'المتوسط', pctText(avg(rs))], ['🏆', 'أفضل نتيجة', pctText(best)]]),
+    weak.length ? h('div', { class: 'notice' }, h('b', null, 'معايير تحتاج إلى دعم (أقل من ٦٠٪):'), h('p', null, weak.join('، '))) : null,
+    h('h3', null, 'المستوى في كل معيار'),
+    subjectReport(rs),
+    h('h3', null, 'سجل الاختبارات'),
+    table([
+      ['الاختبار', r => r.testId ? (title(r.testId) || 'اختبار معلم') : 'تدريب ذاتي'],
+      ['النوع', r => r.source === 'paper' ? 'ورقي' : r.testId ? 'إلكتروني' : 'تدريب'],
+      ['المادة', r => SUBJECTS[r.subject] || r.subject],
+      ['الدرجة', r => fmt(`${r.score} من ${r.total}`)],
+      ['النسبة', r => h('b', { class: r.pct >= 80 ? 'ok' : r.pct >= 50 ? 'mid' : 'err' }, pctText(r.pct))],
+      ['التاريخ', r => dateText(r.createdAt)]
+    ], rs, 'لم يؤدِّ الطالب أي اختبار بعد.'));
+  const dlg = h('dialog', { class: 'dlg dlg--wide' }, content,
+    h('div', { class: 'add-form__actions' },
+      h('button', { type: 'button', class: 'btn btn--primary', onclick: () => printReport(content) }, 'طباعة التقرير'),
+      h('button', { type: 'button', class: 'btn btn--ghost', onclick: () => dlg.close() }, 'إغلاق')));
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
+}
+
+function printReport(content) {
+  document.getElementById('printArea')?.remove();
+  const area = h('div', { id: 'printArea', class: 'report' }, content.cloneNode(true));
+  document.body.append(area);
+  document.body.classList.add('printing');
+  const done = () => { document.body.classList.remove('printing'); area.remove(); window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  setTimeout(() => window.print(), 50);
+}
+
+// قسم «اختباراتي»: إنشاء اختبار من بنك الأسئلة وتعيينه للطلاب، وقائمة الاختبارات مع الطباعة والتصحيح
+function testsPanel(me, students, tests, results, onChange) {
+  const B = window.NAFES_BANK || {};
+  const opt = (v, t, sel) => h('option', { value: String(v), selected: !!sel }, t);
+  const subj = h('select', { id: 'tSubject' }, Object.entries(SUBJECTS).map(([k, v]) => opt(k, v, k === (me.subject || 'math'))));
+  const grade = h('select', { id: 'tGrade' });
+  const domain = h('select', { id: 'tDomain' });
+  const count = h('select', { id: 'tCount' }, [10, 15, 20, 30, 40].map(n => opt(n, qN(n), n === 20)));
+  const title = h('input', { type: 'text', id: 'tTitle', maxlength: 80 });
+  const avail = h('p', { class: 'hint' });
+  const box = h('div', { class: 'stu-pick' });
+  const msg = h('p', { class: 'form__msg', role: 'status', 'aria-live': 'polite' });
+  const go = h('button', { type: 'button', class: 'btn btn--primary' }, 'إنشاء الاختبار');
+  const gradesOf = sj => [...new Set(B[sj].items.map(q => q.g))].sort((a, b) => a - b);
+  const fillGrade = () => { const keep = grade.value; grade.replaceChildren(...gradesOf(subj.value).map(g => opt(g, GRADES[g]))); if ([...grade.options].some(o => o.value === keep)) grade.value = keep; };
+  const fillDomain = () => domain.replaceChildren(opt('all', 'جميع المعايير'), ...Object.entries(B[subj.value].domains).map(([k, d]) => opt(k, d.name)));
+  const fillStudents = () => {
+    const g = Number(grade.value);
+    const inGrade = students.filter(x => x.grade === g && x.status === 'active').sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+    const anyMine = inGrade.some(x => x.teacherId === me.uid);
+    box.replaceChildren(...(inGrade.length ? [
+      h('label', { class: 'stu-all' }, h('input', { type: 'checkbox', checked: true, onchange: e => box.querySelectorAll('input[data-uid]').forEach(c => { c.checked = e.target.checked; }) }), 'تحديد الكل'),
+      ...inGrade.map(x => h('label', null, h('input', { type: 'checkbox', 'data-uid': x.id, checked: anyMine ? x.teacherId === me.uid : true }), x.name, x.teacherId === me.uid ? h('small', { class: 'muted' }, ' (طالبي)') : null))
+    ] : [h('p', { class: 'muted' }, 'لا يوجد طلاب مفعّلون في هذا الصف بعد. أضف طلابك أولاً.')]));
+  };
+  const update = () => {
+    const n = availableCount({ subject: subj.value, grade: grade.value, domain: domain.value });
+    avail.textContent = 'الأسئلة المتاحة في البنك لهذه الإعدادات: ' + fmt(n);
+    if (!title.dataset.touched) title.value = `اختبار ${SUBJECTS[subj.value]} — الصف ${GRADES[grade.value]}`;
+  };
+  title.addEventListener('input', () => { title.dataset.touched = '1'; });
+  subj.addEventListener('change', () => { fillGrade(); fillDomain(); fillStudents(); update(); });
+  grade.addEventListener('change', () => { fillStudents(); update(); });
+  domain.addEventListener('change', update);
+  fillGrade(); fillDomain(); fillStudents(); update();
+
+  const listBox = h('div');
+  const refreshList = () => listBox.replaceChildren(table([
+    ['الاختبار', t => h('b', null, t.title)],
+    ['المادة والصف', t => `${SUBJECTS[t.subject] || ''} · ${GRADES[t.grade] || ''}`],
+    ['الأسئلة', t => fmt(t.items.length)],
+    ['المصحَّح', t => fmt(`${results.filter(r => r.testId === t.id).length} من ${t.studentIds.length}`)],
+    ['المتوسط', t => pctText(avg(results.filter(r => r.testId === t.id)))],
+    ['', t => h('div', { class: 'row-actions' },
+      h('a', { class: 'btn btn--xs btn--primary', href: `exam-print.html?id=${encodeURIComponent(t.id)}` }, '🖨 طباعة'),
+      h('a', { class: 'btn btn--xs btn--ok', href: `exam-grade.html?id=${encodeURIComponent(t.id)}` }, '✔ التصحيح والنتائج'),
+      h('button', { type: 'button', class: 'btn btn--xs btn--danger', onclick: async e => {
+        if (!confirm(`حذف «${t.title}»؟ تبقى نتائج الطلاب محفوظة في تقاريرهم.`)) return;
+        e.target.disabled = true;
+        try { await F.deleteDoc(F.doc(db, 'tests', t.id)); tests.splice(tests.indexOf(t), 1); refreshList(); if (onChange) onChange(); }
+        catch (err) { alert(errorText(err)); e.target.disabled = false; }
+      } }, 'حذف'))]
+  ], tests, 'لم تنشئ اختبارات بعد.'));
+  refreshList();
+
+  go.addEventListener('click', async () => {
+    const ids = [...box.querySelectorAll('input[data-uid]:checked')].map(c => c.dataset.uid);
+    const n = Math.min(Number(count.value), availableCount({ subject: subj.value, grade: grade.value, domain: domain.value }));
+    const fail = t => { msg.textContent = t; msg.className = 'form__msg err'; };
+    if (!title.value.trim()) return fail('اكتب عنواناً للاختبار.');
+    if (!n) return fail('لا توجد أسئلة بهذه الإعدادات.');
+    if (!ids.length) return fail('اختر طالباً واحداً على الأقل.');
+    go.disabled = true;
+    const data = {
+      title: title.value.trim().slice(0, 80), subject: subj.value, grade: Number(grade.value), domain: domain.value,
+      items: pickQuestions({ subject: subj.value, grade: grade.value, domain: domain.value, count: n }),
+      studentIds: ids, ownerId: me.uid, ownerName: me.name, schoolId: me.schoolId, createdAt: F.serverTimestamp()
+    };
+    try {
+      const ref = await F.addDoc(col('tests'), data);
+      tests.unshift({ id: ref.id, ...data, createdAt: new Date() });
+      refreshList();
+      msg.textContent = `✔ أُنشئ الاختبار (${qN(data.items.length)} لـ ${sN(ids.length)}). يظهر الآن للطلاب في حساباتهم، ويمكنك طباعته من القائمة أدناه.`;
+      if (onChange) onChange();
+      msg.className = 'form__msg ok';
+      title.dataset.touched = ''; update();
+    } catch (e) { console.error(e); fail(errorText(e)); }
+    go.disabled = false;
+  });
+
+  const node = panel('اختباراتي', null,
+    h('details', { class: 'test-new', open: !tests.length },
+      h('summary', null, '➕ إنشاء اختبار جديد'),
+      h('div', { class: 'add-form' },
+        h('label', null, 'عنوان الاختبار', title),
+        h('div', { class: 'add-form__row' }, h('label', null, 'المادة', subj), h('label', null, 'الصف', grade), h('label', null, 'المعيار', domain), h('label', null, 'عدد الأسئلة', count)),
+        avail,
+        h('div', null, h('b', null, 'الطلاب المكلّفون بالاختبار'), box),
+        h('div', { class: 'add-form__actions' }, go, msg),
+        h('p', { class: 'hint' }, 'تُختار الأسئلة عشوائياً من البنك، وتبقى أسئلة النص أو الشكل الواحد متتالية. يحل الطالب الاختبار من حسابه فيُصحَّح فوراً، أو تطبعه وتصحّح أوراق الإجابة بتصويرها.'))),
+    listBox);
+  return { node, refreshList };
+}
+
 async function teacherView(me) {
-  const [students, results] = await Promise.all([
-    list(F.query(col('users'), F.where('schoolId', '==', me.schoolId), F.where('role', '==', 'student'))),
-    list(F.query(col('results'), F.where('schoolId', '==', me.schoolId)))
+  const sid = me.schoolId;
+  const [students, results, tests] = await Promise.all([
+    list(F.query(col('users'), F.where('schoolId', '==', sid), F.where('role', '==', 'student'))),
+    list(F.query(col('results'), F.where('schoolId', '==', sid))),
+    list(F.query(col('tests'), F.where('ownerId', '==', me.uid))).catch(e => { console.warn('tests unavailable', e); return null; })
   ]);
+  let creds = null;
+  try { creds = (await list(F.query(col('credentials'), F.where('teacherId', '==', me.uid)))).sort(byDateDesc); }
+  catch (e) { console.warn('credentials unavailable', e); }
   results.sort(byDateDesc);
-  const mine = me.subject ? results.filter(r => r.subject === me.subject) : results;
-  show(
-    h('div', { class: 'dash__head' },
-      h('div', null, h('h1', null, `أهلاً ${me.name} 👋`), h('p', { class: 'muted' }, `معلم ${SUBJECTS[me.subject] || ''} · ${me.schoolName}`))),
-    statCards([['🎒', 'طلاب المدرسة', students.length], ['📝', 'اختبارات الطلاب', results.length],
-      ['📊', `متوسط ${SUBJECTS[me.subject] || 'النتائج'}`, pctText(avg(mine))]]),
-    panel('أداء طلاب المدرسة حسب المعايير', null, subjectReport(results)),
-    panel('الطلاب', null, table([
-      ['الاسم', s => s.name], ['الصف', s => gradeText(s.grade)], ['الاختبارات', s => fmt(s.tests)],
-      ['المتوسط', s => pctText(s.avg)], ['آخر اختبار', s => s.last ? dateText(s.last) : '—']
-    ], studentRows(students, results), 'لم يسجّل طلاب في مدرستك بعد.')),
-    panel('أحدث النتائج', h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: () => resultsCSV(results) }, 'تصدير CSV'),
-      resultsTable(results.slice(0, 50))));
+  if (tests) tests.sort(byDateDesc);
+  const ready = tests !== null && creds !== null;
+  const ctx = { schoolId: sid, schoolName: me.schoolName, city: me.city || '', createdBy: me.uid, teacherId: me.uid };
+  const addPanel = ready ? addAccountsPanel(ctx, { allowTeachers: false }, made => {
+    made.forEach(({ user, cred }) => { students.push(user); creds.unshift(cred); });
+    render();
+  }) : rulesNotice('إضافة طلابي وإنشاء الاختبارات');
+  const tp = ready ? testsPanel(me, students, tests, results, () => render()) : null;
+
+  const render = () => {
+    const mine = students.filter(s => s.teacherId === me.uid);
+    const myResults = results.filter(r => mine.some(s => s.id === r.uid));
+    const rows = studentRows(students, results).sort((a, b) => (b.teacherId === me.uid) - (a.teacherId === me.uid) || a.name.localeCompare(b.name, 'ar'));
+    if (tp) tp.refreshList();
+    show(
+      h('div', { class: 'dash__head' },
+        h('div', null, h('h1', null, `أهلاً ${me.name} 👋`), h('p', { class: 'muted' }, `معلم ${SUBJECTS[me.subject] || ''} · ${me.schoolName}`))),
+      statCards([['🎒', 'طلابي', mine.length], ['🏫', 'طلاب المدرسة', students.length], ['🗂', 'اختباراتي', tests ? tests.length : 0],
+        ['📊', 'متوسط طلابي', pctText(avg(myResults))]]),
+      tp ? tp.node : null,
+      addPanel,
+      creds && creds.length ? credsPanel(creds, me.schoolName, 'كلمات المرور الأولية لطلابك. تختفي كلمة المرور من هنا عندما يغيّرها الطالب.') : null,
+      panel('الطلاب وتقاريرهم', null, table([
+        ['الاسم', s => h('span', null, s.name, s.teacherId === me.uid ? h('span', { class: 'badge badge--active new-tag' }, 'طالبي') : null)],
+        ['الصف', s => gradeText(s.grade)], ['اسم المستخدم', s => h('span', { dir: 'ltr' }, usernameOf(s.email) || '—')],
+        ['الاختبارات', s => fmt(s.tests)], ['المتوسط', s => pctText(s.avg)], ['آخر اختبار', s => s.last ? dateText(s.last) : '—'],
+        ['', s => h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: () => reportDialog(s, results.filter(r => r.uid === s.id), tests || [], me.schoolName) }, '📄 التقرير')]
+      ], rows, 'لا يوجد طلاب بعد. أضف طلابك من القسم أعلاه.')),
+      panel('أداء طلاب المدرسة حسب المعايير', null, subjectReport(results)),
+      panel('أحدث النتائج', h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: () => resultsCSV(results) }, 'تصدير CSV'),
+        resultsTable(results.slice(0, 50))));
+  };
+  render();
 }
 
 // ---------- Accounts created by a school ----------
@@ -179,18 +377,18 @@ const userId = u => usernameOf(u.email) || u.email;
 const accCount = n => n === 1 ? 'حساب واحد' : n === 2 ? 'حسابان' : (n % 100 >= 3 && n % 100 <= 10) ? fmt(n) + ' حسابات' : n % 100 >= 11 ? fmt(n) + ' حساباً' : fmt(n) + ' حساب';
 const roleDetail = c => c.role === 'student' ? `طالب · ${gradeText(c.grade)}` : `معلم · ${SUBJECTS[c.subject] || ''}`;
 
-async function createMember(me, { name, role, grade, subject }) {
+async function createMember(ctx, { name, role, grade, subject }) {
   for (let attempt = 0; attempt < 4; attempt++) {
     const username = genUsername(role), password = genPassword(), email = `${username}@${USER_DOMAIN}`;
     let uid;
     try { uid = await createAccount(email, password); }
     catch (e) { if (e.code === 'auth/email-already-in-use') continue; throw e; }
     const profile = {
-      name, email, phone: '', role, status: 'active', schoolId: me.uid, schoolName: me.schoolName,
-      grade: role === 'student' ? grade : 0, subject: role === 'teacher' ? subject : '', city: me.city || '', stage: '',
-      username, createdBy: me.uid, createdAt: F.serverTimestamp()
+      name, email, phone: '', role, status: 'active', schoolId: ctx.schoolId, schoolName: ctx.schoolName,
+      grade: role === 'student' ? grade : 0, subject: role === 'teacher' ? subject : '', city: ctx.city || '', stage: '',
+      username, createdBy: ctx.createdBy, createdAt: F.serverTimestamp(), ...(ctx.teacherId ? { teacherId: ctx.teacherId } : {})
     };
-    const cred = { username, password, name, role, grade: profile.grade, subject: profile.subject, schoolId: me.uid, createdAt: F.serverTimestamp() };
+    const cred = { username, password, name, role, grade: profile.grade, subject: profile.subject, schoolId: ctx.schoolId, createdAt: F.serverTimestamp(), ...(ctx.teacherId ? { teacherId: ctx.teacherId } : {}) };
     const batch = F.writeBatch(db);
     batch.set(F.doc(db, 'users', uid), profile);
     batch.set(F.doc(db, 'credentials', uid), cred);
@@ -226,9 +424,9 @@ function credentialsCSV(rows, schoolName) {
 }
 
 // The add-accounts form is built once so typed names and messages survive re-renders.
-function addAccountsPanel(me, onCreated) {
+function addAccountsPanel(ctx, { allowTeachers = true } = {}, onCreated) {
   const opt = (v, t) => h('option', { value: v }, t);
-  const role = h('select', { id: 'newRole' }, opt('student', 'طلاب'), opt('teacher', 'معلمون'));
+  const role = h('select', { id: 'newRole' }, opt('student', 'طلاب'), allowTeachers ? opt('teacher', 'معلمون') : null);
   const grade = h('select', { id: 'newGrade' }, Object.entries(GRADES).map(([k, v]) => opt(k, v)));
   const subject = h('select', { id: 'newSubject' }, Object.entries(SUBJECTS).map(([k, v]) => opt(k, v)));
   const gradeWrap = h('label', null, 'الصف', grade);
@@ -249,7 +447,7 @@ function addAccountsPanel(me, onCreated) {
     for (let i = 0; i < lines.length; i++) {
       msg.textContent = fmt(`جارٍ إنشاء الحساب ${i + 1} من ${lines.length}…`); msg.className = 'form__msg';
       try {
-        made.push(await createMember(me, { name: lines[i], role: role.value, grade: Number(grade.value), subject: subject.value }));
+        made.push(await createMember(ctx, { name: lines[i], role: role.value, grade: Number(grade.value), subject: subject.value }));
       } catch (e) {
         console.error(e);
         failed.push(lines[i]);
@@ -267,10 +465,10 @@ function addAccountsPanel(me, onCreated) {
     msg.className = 'form__msg ' + (failed.length ? 'err' : 'ok');
   });
 
-  return panel('إضافة طلاب ومعلمين', null,
-    h('p', { class: 'muted' }, 'يُنشأ لكل اسم حساب مفعّل باسم مستخدم وكلمة مرور عشوائية، ويظهر في جدول «بيانات الدخول» أدناه لتطبعه أو تنزّله.'),
+  return panel(allowTeachers ? 'إضافة طلاب ومعلمين' : 'إضافة طلابي', null,
+    h('p', { class: 'muted' }, 'يُنشأ لكل اسم حساب مفعّل باسم مستخدم وكلمة مرور عشوائية، ويظهر في جدول «بيانات الدخول» لتطبعه أو تنزّله.'),
     h('div', { class: 'add-form' },
-      h('div', { class: 'add-form__row' }, h('label', null, 'نوع الحسابات', role), gradeWrap, subjWrap),
+      h('div', { class: 'add-form__row' }, allowTeachers ? h('label', null, 'نوع الحسابات', role) : null, gradeWrap, subjWrap),
       h('label', null, 'الأسماء', names),
       h('div', { class: 'add-form__actions' }, go, msg)),
     h('p', { class: 'hint' }, 'يسمح Firebase افتراضياً بإنشاء ١٠٠ حساب في الساعة. لأعداد أكبر ارفع الحد من Authentication ← Settings ← Sign-up quota.'));
@@ -287,7 +485,7 @@ async function schoolView(me) {
   try { creds = (await list(F.query(col('credentials'), F.where('schoolId', '==', me.uid)))).sort(byDateDesc); }
   catch (e) { console.warn('credentials unavailable', e); }
 
-  const addPanel = creds ? addAccountsPanel(me, made => {
+  const addPanel = creds ? addAccountsPanel({ schoolId: me.uid, schoolName: me.schoolName, city: me.city || '', createdBy: me.uid }, { allowTeachers: true }, made => {
     made.forEach(({ user, cred }) => { members.push(user); creds.unshift(cred); });
     render();
   }) : panel('إضافة طلاب ومعلمين', null, h('div', { class: 'notice' },

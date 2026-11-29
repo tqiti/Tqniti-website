@@ -11,6 +11,18 @@ export const fmt = s => String(s ?? '')
   .replace(/%/g, '٪')
   .replace(/\d/g, d => AR[d]);
 
+// Arabic counted nouns: ١ سؤال واحد، ٢ سؤالان، ٣–١٠ أسئلة، ١١–٩٩ سؤالاً، ١٠٠ سؤال
+export function countAr(n, [one, two, few, many]) {
+  const r = n % 100;
+  if (n === 1) return `${one} واحد`;
+  if (n === 2) return two;
+  if (r >= 3 && r <= 10) return `${fmt(n)} ${few}`;
+  if (r >= 11) return `${fmt(n)} ${many}`;
+  return `${fmt(n)} ${one}`;
+}
+export const qN = n => countAr(n, ['سؤال', 'سؤالان', 'أسئلة', 'سؤالاً']);
+export const sN = n => countAr(n, ['طالب', 'طالبان', 'طلاب', 'طالباً']);
+
 // h('div', {class: 'x', onclick: fn}, 'نص', child)
 export function h(tag, props, ...kids) {
   const n = document.createElement(tag);
