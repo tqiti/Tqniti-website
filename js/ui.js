@@ -65,3 +65,24 @@ export function notConfiguredBox() {
     h('b', null, 'لم يُربط الموقع بقاعدة البيانات بعد.'),
     h('p', null, 'أضف إعدادات مشروع Firebase في الملف firebase-config.js لتفعيل التسجيل وتسجيل الدخول ولوحة التحكم. الخطوات مشروحة في ملف README.md.'));
 }
+
+// ---------- الباقات ----------
+// limit: الحد الأعلى لطلاب المدرسة (Infinity = بلا حد). تُفعَّل الباقة يدوياً من لوحة الإدارة بعد الدفع.
+export const PLANS = {
+  trial: { name: 'التجربة المجانية', limit: 300 },
+  teacher: { name: 'باقة المعلم', price: '١٩٩ ريالاً سنوياً', limit: 60 },
+  school: { name: 'باقة المدرسة', price: '٢٥٠٠ ريال سنوياً', limit: 300 },
+  premium: { name: 'المدرسة المتميزة', price: '٦ ريالات للطالب سنوياً (الحد الأدنى ٤٠٠٠ ريال)', limit: Infinity },
+  enterprise: { name: 'باقة المؤسسات', price: 'حسب العدد', limit: Infinity }
+};
+export const PAID_PLANS = ['teacher', 'school', 'premium', 'enterprise'];
+export const TRIAL_DAYS = 30;
+
+// حالة اشتراك المدرسة. المدرسة التي لم تُحدَّد لها باقة بعد تبقى تعمل دون قيود.
+export function planState(school) {
+  if (!school || !school.plan) return { set: false, active: true, limit: Infinity, requested: school && school.requestedPlan };
+  const P = PLANS[school.plan] || { name: school.plan, limit: Infinity };
+  const until = toDate(school.planUntil);
+  const days = until ? Math.ceil((until - Date.now()) / 864e5) : null;
+  return { set: true, plan: school.plan, name: P.name, until, days, active: !until || days > 0, limit: P.limit, requested: school.requestedPlan };
+}

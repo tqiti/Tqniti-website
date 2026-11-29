@@ -1,9 +1,10 @@
 // لوحة التحكم: واجهة مختلفة لكل دور (طالب، معلم، مدرسة، مدير النظام)
 import { configured, db, F, onUser, logout, errorText, createAccount, changePassword, USER_DOMAIN, usernameOf } from './fb.js';
-import { h, fmt, qN, sN, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox } from './ui.js';
+import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, planState } from './ui.js';
 import { pickQuestions, availableCount } from './exam-common.js';
 
 const BANK = window.NAFES_BANK || {};
+const dN = n => countAr(n, ['يوم', 'يومان', 'أيام', 'يوماً']);
 const app = document.getElementById('app');
 // replaceChildren() would print «null» for skipped sections, so drop them first.
 const show = (...nodes) => app.replaceChildren(...nodes.filter(Boolean));
@@ -22,9 +23,56 @@ const gradeText = g => GRADES[g] || '—';
 async function setStatus(user, status) {
   const batch = F.writeBatch(db);
   batch.update(F.doc(db, 'users', user.id), { status });
-  if (user.role === 'school') batch.update(F.doc(db, 'schools', user.id), { status });
+  if (user.role === 'school') {
+    const upd = { status };
+    // المدرسة الجديدة تبدأ بتجربة مجانية عند تفعيلها أول مرة (المدير فقط يملك ذلك)
+    const snap = status === 'active' ? await F.getDoc(F.doc(db, 'schools', user.id)).catch(() => null) : null;
+    if (snap && snap.exists() && !snap.data().plan) { upd.plan = 'trial'; upd.planUntil = F.Timestamp.fromDate(new Date(Date.now() + TRIAL_DAYS * 864e5)); }
+    batch.update(F.doc(db, 'schools', user.id), upd);
+    user.schoolPlan = upd.plan ? upd : user.schoolPlan;
+  }
   await batch.commit();
   user.status = status;
+}
+
+// ---------- الاشتراك ----------
+// رسالة المنع إن كانت الباقة منتهية أو ممتلئة، وإلا null
+function planBlock(ps, studentsCount = 0, adding = 0) {
+  if (!ps.active) return `انتهى اشتراك المدرسة (${ps.name}). جدّد الباقة لمتابعة إنشاء الاختبارات والحسابات؛ النتائج والتقارير السابقة تبقى متاحة.`;
+  if (adding && studentsCount + adding > ps.limit) return `باقتك (${ps.name}) تسمح بـ ${sN(ps.limit)}، ولديك ${fmt(studentsCount)}. اطلب ترقية الباقة لإضافة المزيد.`;
+  return null;
+}
+
+function subscriptionPanel(school, studentsCount, onChange) {
+  const ps = planState(school);
+  const usage = ps.limit === Infinity ? null : Math.min(100, Math.round(studentsCount / ps.limit * 100));
+  const pick = h('select', { id: 'planReq', 'aria-label': 'الباقة المطلوبة' },
+    PAID_PLANS.map(k => h('option', { value: k, selected: k === (ps.requested || (ps.plan === 'trial' ? 'school' : ps.plan)) }, `${PLANS[k].name} — ${PLANS[k].price}`)));
+  const msg = h('p', { class: 'form__msg', role: 'status', 'aria-live': 'polite' });
+  const ask = h('button', { type: 'button', class: 'btn btn--xs btn--primary' }, ps.requested ? 'تحديث الطلب' : 'طلب الباقة');
+  ask.addEventListener('click', async () => {
+    ask.disabled = true;
+    try {
+      await F.updateDoc(F.doc(db, 'schools', school.id), { requestedPlan: pick.value });
+      school.requestedPlan = pick.value;
+      msg.textContent = `✔ أُرسل طلب «${PLANS[pick.value].name}». ستتواصل معك إدارة المنصة لإتمام الدفع والتفعيل.`; msg.className = 'form__msg ok';
+      if (onChange) setTimeout(onChange, 1500);
+    } catch (e) { console.error(e); msg.textContent = errorText(e); msg.className = 'form__msg err'; ask.disabled = false; }
+  });
+  const status = !ps.set ? h('span', { class: 'badge badge--pending' }, 'لم تُحدَّد باقة')
+    : !ps.active ? h('span', { class: 'badge badge--suspended' }, 'منتهية')
+    : h('span', { class: 'badge ' + (ps.days != null && ps.days <= 14 ? 'badge--mid' : 'badge--active') }, ps.days != null ? `متبقٍ ${dN(ps.days)}` : 'مفعّلة');
+  return h('section', { class: 'panel sub-panel' + (ps.set && !ps.active ? ' sub-panel--expired' : '') },
+    h('div', { class: 'panel__head' }, h('h2', null, '💎 الاشتراك'), status),
+    h('div', { class: 'sub-grid' },
+      h('div', null, h('span', { class: 'muted' }, 'الباقة الحالية'), h('b', null, ps.set ? ps.name : '—')),
+      h('div', null, h('span', { class: 'muted' }, 'تنتهي في'), h('b', null, ps.until ? dateText(ps.until) : '—')),
+      h('div', null, h('span', { class: 'muted' }, 'الطلاب'), h('b', null, fmt(ps.limit === Infinity ? `${studentsCount} (بلا حد)` : `${studentsCount} من ${ps.limit}`)),
+        usage != null ? h('div', { class: 'bd__track' }, h('span', { class: usage >= 90 ? 'is-low' : usage >= 70 ? 'is-mid' : 'is-high', style: `width:${Math.max(usage, 3)}%` })) : null)),
+    ps.set && !ps.active ? h('div', { class: 'notice notice--warn' }, h('b', null, 'انتهى الاشتراك.'), h('p', null, 'النتائج والتقارير متاحة، لكن إنشاء الاختبارات والحسابات متوقف حتى التجديد.')) : null,
+    ps.requested ? h('p', { class: 'muted' }, `طلبك الحالي: ${(PLANS[ps.requested] || {}).name || ps.requested} — بانتظار التفعيل من إدارة المنصة.`) : null,
+    h('div', { class: 'add-form__actions' }, h('label', { class: 'stu-filter' }, ps.set && ps.plan !== 'trial' ? 'تجديد أو ترقية:' : 'اطلب باقة:', pick), ask, msg),
+    h('p', { class: 'hint' }, h('a', { href: 'index.html#plans' }, 'قارن بين الباقات'), ' · يُفعَّل الاشتراك من إدارة المنصة بعد الدفع.'));
 }
 
 // ---------- UI building blocks ----------
@@ -234,7 +282,7 @@ function printReport(content) {
 }
 
 // قسم «اختباراتي»: إنشاء اختبار من بنك الأسئلة وتعيينه للطلاب، وقائمة الاختبارات مع الطباعة والتصحيح
-function testsPanel(me, students, tests, results, onChange, { title: panelTitle = 'اختباراتي', teachers = [] } = {}) {
+function testsPanel(me, students, tests, results, onChange, { title: panelTitle = 'اختباراتي', teachers = [], locked = null } = {}) {
   const B = window.NAFES_BANK || {};
   const isSchool = me.role === 'school';
   const schoolId = isSchool ? me.uid : me.schoolId;
@@ -298,6 +346,7 @@ function testsPanel(me, students, tests, results, onChange, { title: panelTitle 
     const ids = [...box.querySelectorAll('input[data-uid]:checked')].map(c => c.dataset.uid);
     const n = Math.min(Number(count.value), availableCount({ subject: subj.value, grade: grade.value, domain: domain.value }));
     const fail = t => { msg.textContent = t; msg.className = 'form__msg err'; };
+    if (locked) return fail(locked);
     if (!title.value.trim()) return fail('اكتب عنواناً للاختبار.');
     if (!n) return fail('لا توجد أسئلة بهذه الإعدادات.');
     if (!ids.length) return fail('اختر طالباً واحداً على الأقل.');
@@ -319,7 +368,7 @@ function testsPanel(me, students, tests, results, onChange, { title: panelTitle 
     go.disabled = false;
   });
 
-  const details = h('details', { class: 'test-new', open: !tests.length },
+  const details = h('details', { class: 'test-new', open: !tests.length && !locked },
       h('summary', null, '➕ إنشاء اختبار جديد'),
       h('div', { class: 'add-form' },
         h('label', null, 'عنوان الاختبار', title),
@@ -328,7 +377,7 @@ function testsPanel(me, students, tests, results, onChange, { title: panelTitle 
         h('div', null, h('b', null, 'الطلاب المكلّفون بالاختبار'), teacherPick ? h('label', { class: 'stu-filter' }, 'تحديد: ', teacherPick) : null, box),
         h('div', { class: 'add-form__actions' }, go, msg),
         h('p', { class: 'hint' }, 'تُختار الأسئلة عشوائياً من البنك، وتبقى أسئلة النص أو الشكل الواحد متتالية. يحل الطالب الاختبار من حسابه فيُصحَّح فوراً، أو تطبعه وتصحّح أوراق الإجابة بتصويرها من الموقع نفسه.')));
-  const node = panel(panelTitle, null, details, listBox);
+  const node = panel(panelTitle, null, locked ? h('div', { class: 'notice notice--warn' }, h('b', null, locked)) : null, details, listBox);
 
   // اختبار علاجي جاهز: يملأ النموذج بالمادة والصف والمعيار والطلاب المحددين
   const prefill = ({ subject, grade: g, domain: d, studentIds }) => {
@@ -475,13 +524,15 @@ async function teacherView(me) {
   catch (e) { console.warn('credentials unavailable', e); }
   results.sort(byDateDesc);
   if (tests) tests.sort(byDateDesc);
+  const schoolSnap = await F.getDoc(F.doc(db, 'schools', sid)).catch(() => null);
+  const plan = planState(schoolSnap && schoolSnap.exists() ? schoolSnap.data() : null);
   const ready = tests !== null && creds !== null;
   const ctx = { schoolId: sid, schoolName: me.schoolName, city: me.city || '', createdBy: me.uid, teacherId: me.uid };
-  const addPanel = ready ? addAccountsPanel(ctx, { allowTeachers: false }, made => {
+  const addPanel = ready ? addAccountsPanel(ctx, { allowTeachers: false, guard: (r, n) => planBlock(plan, students.length, n) }, made => {
     made.forEach(({ user, cred }) => { students.push(user); creds.unshift(cred); });
     render();
   }) : rulesNotice('إضافة طلابي وإنشاء الاختبارات');
-  const tp = ready ? testsPanel(me, students, tests, results, () => render()) : null;
+  const tp = ready ? testsPanel(me, students, tests, results, () => render(), { locked: planBlock(plan) }) : null;
 
   const render = () => {
     const mine = students.filter(s => s.teacherId === me.uid);
@@ -491,6 +542,7 @@ async function teacherView(me) {
     show(
       h('div', { class: 'dash__head' },
         h('div', null, h('h1', null, `أهلاً ${me.name} 👋`), h('p', { class: 'muted' }, `معلم ${SUBJECTS[me.subject] || ''} · ${me.schoolName}`))),
+      plan.set && (!plan.active || (plan.days != null && plan.days <= 7)) ? h('div', { class: 'notice notice--warn' }, h('b', null, plan.active ? `اشتراك المدرسة ينتهي خلال ${dN(plan.days)}.` : 'انتهى اشتراك المدرسة.'), h('p', null, 'تواصل مع إدارة مدرستك لتجديد الباقة.')) : null,
       statCards([['🎒', 'طلابي', mine.length], ['🏫', 'طلاب المدرسة', students.length], ['🗂', 'اختباراتي', tests ? tests.length : 0],
         ['📊', 'متوسط طلابي', pctText(avg(myResults))]]),
       tp ? tp.node : null,
@@ -572,7 +624,7 @@ function credentialsCSV(rows, schoolName) {
 }
 
 // The add-accounts form is built once so typed names and messages survive re-renders.
-function addAccountsPanel(ctx, { allowTeachers = true } = {}, onCreated) {
+function addAccountsPanel(ctx, { allowTeachers = true, guard = null } = {}, onCreated) {
   const opt = (v, t) => h('option', { value: v }, t);
   const role = h('select', { id: 'newRole' }, opt('student', 'طلاب'), allowTeachers ? opt('teacher', 'معلمون') : null);
   const grade = h('select', { id: 'newGrade' }, Object.entries(GRADES).map(([k, v]) => opt(k, v)));
@@ -589,6 +641,8 @@ function addAccountsPanel(ctx, { allowTeachers = true } = {}, onCreated) {
     if (!lines.length) { msg.textContent = 'اكتب اسماً واحداً على الأقل.'; msg.className = 'form__msg err'; return; }
     if (lines.length > 100) { msg.textContent = 'أنشئ ١٠٠ حساب كحد أقصى في كل مرة.'; msg.className = 'form__msg err'; return; }
     if (lines.some(n => n.length > 100)) { msg.textContent = 'أحد الأسماء أطول من ١٠٠ حرف.'; msg.className = 'form__msg err'; return; }
+    const blocked = guard && guard(role.value, lines.length);
+    if (blocked) { msg.textContent = blocked; msg.className = 'form__msg err'; return; }
     go.disabled = true;
     const made = [], failed = [];
     let stopped = '';
@@ -631,6 +685,10 @@ async function schoolView(me) {
   results.sort(byDateDesc);
   if (tests) tests.sort(byDateDesc);
   const ownTests = tests ? tests.filter(t => t.ownerId === me.uid) : null;
+  const schoolSnap = await F.getDoc(F.doc(db, 'schools', me.uid)).catch(() => null);
+  const schoolDoc = { id: me.uid, ...(schoolSnap && schoolSnap.exists() ? schoolSnap.data() : {}) };
+  const plan = () => planState(schoolDoc);
+  const studentsNow = () => members.filter(m => m.role === 'student').length;
   let tp = null;
   const liveStudents = [];
   // Saved credentials need the updated security rules; without them the rest still works.
@@ -638,7 +696,8 @@ async function schoolView(me) {
   try { creds = (await list(F.query(col('credentials'), F.where('schoolId', '==', me.uid)))).sort(byDateDesc); }
   catch (e) { console.warn('credentials unavailable', e); }
 
-  const addPanel = creds ? addAccountsPanel({ schoolId: me.uid, schoolName: me.schoolName, city: me.city || '', createdBy: me.uid }, { allowTeachers: true }, made => {
+  const addPanel = creds ? addAccountsPanel({ schoolId: me.uid, schoolName: me.schoolName, city: me.city || '', createdBy: me.uid },
+    { allowTeachers: true, guard: (r, n) => planBlock(plan(), studentsNow(), r === 'student' ? n : 0) }, made => {
     made.forEach(({ user, cred }) => { members.push(user); creds.unshift(cred); });
     render();
   }) : panel('إضافة طلاب ومعلمين', null, h('div', { class: 'notice' },
@@ -651,7 +710,7 @@ async function schoolView(me) {
     const pending = members.filter(m => m.status === 'pending');
     const report = s => reportDialog(s, results.filter(r => r.uid === s.id), tests || [], me.schoolName);
     liveStudents.splice(0, liveStudents.length, ...students);
-    if (ownTests && !tp) tp = testsPanel(me, liveStudents, ownTests, results, () => render(), { title: 'اختبارات المدرسة: إنشاء وطباعة وتصحيح آلي', teachers: teachers.filter(t => t.status === 'active') });
+    if (ownTests && !tp) tp = testsPanel(me, liveStudents, ownTests, results, () => render(), { title: 'اختبارات المدرسة: إنشاء وطباعة وتصحيح آلي', teachers: teachers.filter(t => t.status === 'active'), locked: planBlock(plan()) });
     if (tp) tp.refreshList();
     const credPanel = creds ? panel(fmt(`بيانات الدخول (${creds.length})`),
       creds.length ? h('div', { class: 'panel__actions' },
@@ -669,6 +728,7 @@ async function schoolView(me) {
     show(
       h('div', { class: 'dash__head' },
         h('div', null, h('h1', null, me.schoolName), h('p', { class: 'muted' }, `${me.city || ''} · ${me.stage || ''} · المسؤول: ${me.name}`))),
+      subscriptionPanel(schoolDoc, students.length, render),
       statCards([['👩‍🏫', 'المعلمون', teachers.length], ['🎒', 'الطلاب', students.length], ['🗂', 'الاختبارات المنشأة', tests ? tests.length : 0],
         ['📝', 'النتائج المصحّحة', results.length], ['📊', 'متوسط النتائج', pctText(avg(results))], ['⏳', 'طلبات معلّقة', pending.length]]),
       pending.length ? panel('طلبات الانضمام المعلّقة', null, table([
@@ -734,6 +794,31 @@ async function adminView(me) {
     return sel;
   }
 
+  // تفعيل أو تجديد باقة مدرسة: من اليوم، أو من تاريخ انتهاء الباقة الحالية إن كانت سارية
+  function planControls(s) {
+    const doc = schools[s.id];
+    const plan = h('select', { class: 'mini-select', 'aria-label': 'الباقة' },
+      Object.entries(PLANS).map(([k, P]) => h('option', { value: k, selected: k === (doc.requestedPlan || doc.plan || 'school') }, P.name)));
+    const dur = h('select', { class: 'mini-select', 'aria-label': 'المدة' },
+      [[1, 'شهر'], [3, '٣ أشهر'], [6, '٦ أشهر'], [12, 'سنة']].map(([m, t]) => h('option', { value: m, selected: m === 12 }, t)));
+    const go = h('button', { type: 'button', class: 'btn btn--xs btn--ok' }, 'تفعيل');
+    go.addEventListener('click', async () => {
+      const cur = planState(doc);
+      const from = cur.set && cur.active && cur.until && cur.plan === plan.value ? cur.until : new Date();
+      const until = new Date(from); until.setMonth(until.getMonth() + Number(dur.value));
+      if (!confirm(`تفعيل «${PLANS[plan.value].name}» لمدرسة «${doc.name}» حتى ${dateText(until)}؟`)) return;
+      go.disabled = true;
+      try {
+        const upd = { plan: plan.value, planUntil: F.Timestamp.fromDate(until), requestedPlan: '' };
+        await F.updateDoc(F.doc(db, 'schools', s.id), upd);
+        Object.assign(doc, upd, { planUntil: until });
+        const i = schoolDocs.findIndex(x => x.id === s.id); if (i >= 0) Object.assign(schoolDocs[i], doc);
+        rerender();
+      } catch (e) { console.error(e); alert(errorText(e)); go.disabled = false; }
+    });
+    return h('div', { class: 'row-actions' }, plan, dur, go);
+  }
+
   const schoolOf = u => u.role === 'school' ? (u.schoolName || '—') : ((schools[u.schoolId] && schools[u.schoolId].name) || u.schoolName || '—');
 
   const VIEWS = {
@@ -792,10 +877,19 @@ async function adminView(me) {
         teachers: users.filter(u => u.schoolId === s.id && u.role === 'teacher').length,
         students: users.filter(u => u.schoolId === s.id && u.role === 'student').length,
         rs: results.filter(r => r.schoolId === s.id) })).sort(byDateDesc);
-      return [panel(fmt(`المدارس (${rows.length})`), null, table([
-        ['المدرسة', s => s.name], ['المدينة', s => s.city || '—'], ['المرحلة', s => s.stage || '—'],
+      const requests = rows.filter(s => s.requestedPlan);
+      return [
+        requests.length ? panel(fmt(`طلبات الباقات (${requests.length})`), null,
+          h('p', { class: 'muted' }, 'بعد استلام الدفع اختر الباقة والمدة واضغط «تفعيل». يُحذف الطلب تلقائياً بعد التفعيل.'),
+          table([['المدرسة', s => s.name], ['المسؤول', s => s.user ? s.user.name : '—'], ['الجوال', s => h('span', { dir: 'ltr' }, (s.user && s.user.phone) || '—')],
+            ['البريد', s => h('span', { dir: 'ltr' }, (s.user && s.user.email) || '—')], ['الطلاب', s => fmt(s.students)],
+            ['الباقة المطلوبة', s => h('b', null, (PLANS[s.requestedPlan] || {}).name || s.requestedPlan)], ['الإجراء', s => planControls(s)]], requests)) : null,
+        panel(fmt(`المدارس (${rows.length})`), null, table([
+        ['المدرسة', s => s.name], ['المدينة', s => s.city || '—'],
         ['المسؤول', s => s.user ? s.user.name : '—'], ['المعلمون', s => fmt(s.teachers)], ['الطلاب', s => fmt(s.students)],
-        ['الاختبارات', s => fmt(s.rs.length)], ['المتوسط', s => pctText(avg(s.rs))], ['الحالة', s => badge(s.status)],
+        ['الاختبارات', s => fmt(s.rs.length)], ['الحالة', s => badge(s.status)],
+        ['الباقة', s => { const ps = planState(s); return !ps.set ? h('span', { class: 'muted' }, 'غير محددة') : h('span', null, ps.name, h('br'), h('small', { class: ps.active ? 'muted' : 'err' }, ps.active ? `حتى ${dateText(ps.until)}` : 'منتهية')); }],
+        ['تفعيل الباقة', s => planControls(s)],
         ['الإجراء', s => s.user ? statusActions(s.user, rerender, me) : '—']
       ], rows, 'لا توجد مدارس مسجّلة بعد.'))];
     },

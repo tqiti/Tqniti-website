@@ -716,3 +716,23 @@ h1, h2, .section__head h2 { font-family: "El Messiri", "Tajawal", sans-serif; }
 }
 @media (max-width: 420px) { .logo__text small { display: none; } .logo__text b { font-size: 1.25rem; } }
 @media (prefers-color-scheme: dark) { .grad { background: linear-gradient(135deg, #e9cf86, #d9b65f 50%, #c9a24a); -webkit-background-clip: text; background-clip: text; } }
+
+/* ---------- الباقات ---------- */
+.plans--5 { grid-template-columns: repeat(5, 1fr); gap: 16px; }
+.plans--5 .plan { padding: 24px 18px; }
+.plans--5 .plan--featured { transform: none; }
+.plans--5 .plan__price b { font-size: 1.9rem; }
+.plan__price small { display: block; font-size: .8rem; }
+.plans--5 .plan li { font-size: .93rem; }
+.offers { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 26px; }
+.offers span { padding: 8px 16px; border-radius: 999px; border: 1px solid rgba(201,162,74,.45); background: rgba(201,162,74,.08); font-weight: 600; font-size: .92rem; }
+@media (max-width: 1100px) { .plans--5 { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 760px) { .plans--5 { grid-template-columns: 1fr; } }
+.sub-panel { border-color: rgba(201,162,74,.5); }
+.sub-panel--expired { border-color: rgba(239,68,68,.5); }
+.sub-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 12px; }
+.sub-grid > div { background: var(--bg-alt); border-radius: 12px; padding: 12px 14px; display: grid; gap: 4px; }
+.sub-grid b { font-size: 1.1rem; }
+@media (max-width: 640px) { .sub-grid { grid-template-columns: 1fr; } }
+.plan-pick { display: grid; gap: 6px; }
+.sub-panel select { padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--text); font: inherit; max-width: 100%; }

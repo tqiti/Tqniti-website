@@ -16,6 +16,12 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/schools/$(sid)).data.status == 'active';
     }
     function changedOnly(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
+    // اشتراك المدرسة: المدرسة بلا باقة تعمل دون قيود، والمدرسة ذات الباقة تعمل حتى تاريخ انتهائها
+    function planOk(sid) {
+      return !('plan' in get(/databases/$(database)/documents/schools/$(sid)).data)
+        || get(/databases/$(database)/documents/schools/$(sid)).data.planUntil > request.time;
+    }
+    function planKeys() { return ['trial', 'teacher', 'school', 'premium', 'enterprise']; }
 
     // ---------- المستخدمون ----------
     match /users/{uid} {
@@ -44,7 +50,7 @@ service cloud.firestore {
         );
 
       // المدرسة المفعّلة تنشئ حسابات مفعّلة لطلابها ومعلميها (اسم مستخدم على النطاق المحجوز)
-      allow create: if isRole('school')
+      allow create: if isRole('school') && planOk(request.auth.uid)
         && request.resource.data.keys().hasOnly(['name', 'email', 'phone', 'role', 'status', 'schoolId', 'schoolName', 'grade', 'subject', 'city', 'stage', 'username', 'createdBy', 'createdAt'])
         && request.resource.data.schoolId == request.auth.uid
         && request.resource.data.createdBy == request.auth.uid
@@ -59,7 +65,7 @@ service cloud.firestore {
         );
 
       // المعلم المفعّل ينشئ حسابات طلاب مفعّلة في مدرسته، مرتبطة به
-      allow create: if isRole('teacher') && me().schoolId != ''
+      allow create: if isRole('teacher') && me().schoolId != '' && planOk(me().schoolId)
         && request.resource.data.keys().hasOnly(['name', 'email', 'phone', 'role', 'status', 'schoolId', 'schoolName', 'grade', 'subject', 'city', 'stage', 'username', 'createdBy', 'teacherId', 'createdAt'])
         && request.resource.data.role == 'student'
         && request.resource.data.status == 'active'
@@ -91,11 +97,16 @@ service cloud.firestore {
       allow read: if resource.data.status == 'active'
         || (signedIn() && (request.auth.uid == sid || isAdmin()));
       allow create: if signedIn() && request.auth.uid == sid
-        && request.resource.data.keys().hasOnly(['name', 'city', 'stage', 'status', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['name', 'city', 'stage', 'status', 'requestedPlan', 'createdAt'])
         && request.resource.data.status == 'pending'
+        && (!('requestedPlan' in request.resource.data) || request.resource.data.requestedPlan in planKeys())
         && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 120
         && request.resource.data.createdAt == request.time;
-      allow update: if isAdmin() && changedOnly(['status']);
+      allow update: if (isAdmin() && changedOnly(['status', 'plan', 'planUntil', 'requestedPlan'])
+          && (!('plan' in request.resource.data) || (request.resource.data.plan in planKeys() && request.resource.data.planUntil is timestamp)))
+        // المدرسة تطلب باقة أو ترقية، والتفعيل من الإدارة
+        || (isRole('school') && request.auth.uid == sid && changedOnly(['requestedPlan'])
+          && request.resource.data.requestedPlan in planKeys().concat(['']));
       allow delete: if isAdmin();
     }
 
@@ -133,7 +144,7 @@ service cloud.firestore {
         || (isRole('school') && resource.data.schoolId == request.auth.uid)
         || (isActive() && request.auth.uid in resource.data.studentIds)
       );
-      allow create: if canOwnTests()
+      allow create: if canOwnTests() && planOk(mySchool())
         && request.resource.data.keys().hasOnly(['title', 'subject', 'grade', 'domain', 'items', 'studentIds', 'ownerId', 'ownerName', 'ownerRole', 'schoolId', 'createdAt'])
         && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.schoolId == mySchool()

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=El+Messiri:wght@600;700&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=202611291756">
+  <link rel="stylesheet" href="styles.css?v=202611291819">
 </head>
 <body class="page-auth">
   <header class="nav">
@@ -41,6 +41,8 @@
             <label>المدينة<input type="text" name="city" autocomplete="address-level2"></label>
             <label>المرحلة<select name="stage"></select></label>
           </div>
+          <label class="plan-pick">الباقة المطلوبة<select name="plan"></select>
+            <small class="hint">تبدأ بتجربة مجانية ٣٠ يوماً بكل المزايا بعد مراجعة الحساب، ثم تُفعَّل الباقة بعد الدفع. <a href="index.html#plans" target="_blank">قارن بين الباقات</a></small></label>
         </div>
 
         <div data-for="student teacher" class="form__group">
@@ -81,7 +83,7 @@
 
   <script type="module">
     import { configured, auth, db, A, F, errorText } from './js/fb.js';
-    import { h, setMsg, notConfiguredBox, STAGES } from './js/ui.js';
+    import { h, setMsg, notConfiguredBox, STAGES, PLANS, PAID_PLANS } from './js/ui.js';
 
     const form = document.getElementById('regForm');
     const msg = document.getElementById('msg');
@@ -95,6 +97,8 @@
     let schools = [];
 
     STAGES.forEach(s => form.stage.append(h('option', { value: s }, s)));
+    const askedPlan = new URLSearchParams(location.search).get('plan');
+    PAID_PLANS.forEach(k => form.plan.append(h('option', { value: k, selected: k === (askedPlan || 'school') }, `${PLANS[k].name} — ${PLANS[k].price}`)));
 
     function applyRole() {
       document.querySelectorAll('[data-role]').forEach(b => {
@@ -103,7 +107,8 @@
         b.setAttribute('aria-selected', String(on));
       });
       document.querySelectorAll('[data-for]').forEach(g => { g.hidden = !g.dataset.for.split(' ').includes(role); });
-      document.getElementById('roleNote').textContent = NOTES[role];
+      document.getElementById('roleNote').textContent = role === 'school' && form.plan.value === 'teacher'
+        ? 'باقة المعلم: سجّل باسمك واسم مدرستك، وستضيف طلابك وتنشئ اختباراتك وتصحّحها من لوحة التحكم.' : NOTES[role];
       document.getElementById('nameLabel').textContent = role === 'school' ? 'اسم المسؤول (المدير أو الوكيل)' : 'الاسم الكامل';
       document.getElementById('schoolLabel').textContent = role === 'teacher' ? 'المدرسة (مطلوب)' : 'المدرسة (اختياري)';
       fillSchools();
@@ -119,9 +124,10 @@
 
     document.querySelectorAll('[data-role]').forEach(b => b.addEventListener('click', () => {
       role = b.dataset.role;
-      history.replaceState(null, '', '?role=' + role);
+      history.replaceState(null, '', '?role=' + role + (askedPlan ? '&plan=' + askedPlan : ''));
       applyRole();
     }));
+    form.plan.addEventListener('change', applyRole);
     applyRole();
 
     if (!configured) {
@@ -170,7 +176,7 @@
           if (role === 'school') {
             batch.set(F.doc(db, 'schools', uid), {
               name: profile.schoolName, city: profile.city, stage: profile.stage,
-              status: 'pending', createdAt: F.serverTimestamp()
+              status: 'pending', requestedPlan: form.plan.value, createdAt: F.serverTimestamp()
             });
           }
           await batch.commit();
