@@ -26,7 +26,22 @@ const shuffle = arr => {
 // يختار أسئلة عشوائية ويجعل أسئلة النص أو الشكل الواحد متتالية، ويخلط ترتيب الخيارات مرة واحدة لكل اختبار.
 export function pickQuestions({ subject, grade, domain = 'all', count }) {
   const pool = Object.values(questionMap()).filter(q => q.subject === subject && q.item.g === Number(grade) && (domain === 'all' || q.item.d === domain));
-  let list = shuffle(pool).slice(0, count);
+  let list;
+  const passages = new Map();
+  pool.forEach(q => { if (q.item.p) { if (!passages.has(q.item.p)) passages.set(q.item.p, []); passages.get(q.item.p).push(q); } });
+  if (passages.size) {
+    // القراءة على نمط نافس: نصوص قليلة وعلى كل نص عدة أسئلة (حتى ٥)، مع بعض أسئلة المفردات المستقلة
+    const singles = shuffle(pool.filter(q => !q.item.p));
+    let wantSingles = Math.min(singles.length, Math.round(count * 0.3));
+    list = [];
+    for (const qs of shuffle([...passages.values()])) {
+      if (list.length >= count - wantSingles) break;
+      list.push(...shuffle(qs).slice(0, Math.min(5, count - wantSingles - list.length)));
+    }
+    list.push(...singles.slice(0, count - list.length));
+  } else {
+    list = shuffle(pool).slice(0, count);
+  }
   const group = q => q.item.p || q.item.f || q.id;
   const first = new Map();
   list.forEach((q, i) => { if (!first.has(group(q))) first.set(group(q), i); });
@@ -71,17 +86,22 @@ export function renderQuestions(test, { mode = 'print', answers = [] } = {}) {
   const Q = questionMap();
   const out = [];
   let lastShared = null;
+  // في الطباعة يوضع النص أو الشكل وأسئلته في مجموعة واحدة حتى لا تنفصل بين الأعمدة
+  let group = null;
+  const put = n => (group ? group.append(n) : out.push(n));
   test.items.forEach((it, i) => {
     const q = Q[it.q];
     if (!q) return;
     const S = window.NAFES_BANK[q.subject], item = q.item;
     const shared = item.p || item.f || null;
+    if (mode === 'print' && shared !== lastShared) group = null;
     if (shared && shared !== lastShared) {
+      if (mode === 'print') { group = h('div', { class: 'xq-group' + (item.p ? ' xq-group--passage' : ' xq-group--fig') }); out.push(group); }
       if (item.p) {
         const P = S.passages[item.p];
-        out.push(h('blockquote', { class: 'quiz__passage xq__passage' }, h('b', null, `اقرأ النص ثم أجب عن الأسئلة التي تليه — «${P.title}»`), h('p', null, fmt(P.text))));
+        put(h('blockquote', { class: 'quiz__passage xq__passage' }, h('b', null, `اقرأ النص ثم أجب عن الأسئلة التي تليه — «${P.title}»`), h('p', null, fmt(P.text))));
       } else {
-        out.push(h('div', { class: 'xq__figwrap' }, h('b', { class: 'xq__figcap' }, 'تأمّل الشكل ثم أجب عن الأسئلة التي تليه'), figureEl(item.f)));
+        put(h('div', { class: 'xq__figwrap' }, h('b', { class: 'xq__figcap' }, 'تأمّل الشكل ثم أجب عن الأسئلة التي تليه'), figureEl(item.f)));
       }
     }
     lastShared = shared;
@@ -99,7 +119,7 @@ export function renderQuestions(test, { mode = 'print', answers = [] } = {}) {
     const head = h('div', { class: 'xq__q' }, h('span', { class: 'xq__num' }, fmt(i + 1)), h('span', null, fmt(item.q)));
     const block = h('div', { class: 'xq', id: `xq-${i}` }, head, opts);
     if (mode === 'review' && item.e) block.append(h('p', { class: 'xq__exp' }, fmt(item.e)));
-    out.push(block);
+    put(block);
   });
   return out;
 }

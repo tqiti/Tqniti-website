@@ -599,7 +599,9 @@ label.xq__opt:hover { border-color: var(--primary); }
 
 .omr-sheet { position: relative; width: 210mm; height: 297mm; background: #fff; color: #111; font-family: "Tajawal", system-ui, sans-serif; overflow: hidden; }
 .omr-sheet > div { position: absolute; }
-.omr-marker { background: #000; }
+.omr-sheet, .omr-sheet * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+/* الحدود تُطبع دائماً حتى لو أُلغيت طباعة الخلفيات، فالمربع الأسود مرسوم بحدود سميكة */
+.omr-marker { box-sizing: border-box; border: 5mm solid #000; background: #000; }
 .omr-head { display: grid; gap: 1.6mm; align-content: start; text-align: center; }
 .omr-brand { font-size: 9pt; color: #14427a; font-weight: 800; }
 .omr-title { font-size: 15pt; font-weight: 800; }
@@ -609,7 +611,7 @@ label.xq__opt:hover { border-color: var(--primary); }
 .omr-idx { font-size: 9pt; color: #555; }
 .omr-help { font-size: 9pt; color: #333; display: grid; gap: 1mm; }
 .omr-eg { display: inline-flex; gap: 1.5mm; align-items: center; justify-content: center; }
-.omr-eg-on { display: inline-block; width: 4mm; height: 4mm; border-radius: 50%; background: #111; }
+.omr-eg-on { display: inline-block; box-sizing: border-box; width: 4mm; height: 4mm; border-radius: 50%; border: 2mm solid #111; background: #111; }
 .omr-eg-x { display: inline-grid; place-items: center; width: 4mm; height: 4mm; border-radius: 50%; border: .3mm solid #555; font-style: normal; font-size: 7pt; }
 .omr-colhead { text-align: center; font-weight: 800; font-size: 11pt; }
 .omr-num { text-align: center; font-weight: 700; font-size: 11pt; line-height: 5.2mm; }
@@ -652,7 +654,7 @@ label.xq__opt:hover { border-color: var(--primary); }
   .print-section { break-after: page; }
   .booklet { padding: 14mm 16mm; color: #111; }
   .booklet .xq { border-bottom: .2mm dashed #999; }
-  .booklet .xq__num { background: #111; }
+  .booklet .xq__num { background: none; color: #000; border: .45mm solid #000; }
   .booklet .xq__opt { border-color: #999; background: #fff; padding: 2mm 3mm; }
   .booklet .fig-svg { max-height: 80mm; }
   .sheet-preview { display: block; }
@@ -784,4 +786,45 @@ hr.sep { border: 0; border-top: 1px solid var(--border); margin: 12px 0; }
   .moe-head__side { font-size: 10.5pt; }
   .moe-head__logo img { width: 34mm; }
   .moe-title h2 { font-size: 15pt; }
+}
+
+/* ---------- كراسة الأسئلة المضغوطة: عمودان، وعشرة أسئلة فأكثر في الورقة ---------- */
+.booklet--compact { font-size: 10.5pt; line-height: 1.55; }
+.booklet--compact .bk-body { column-count: 2; column-gap: 7mm; column-rule: .3mm solid #c9ced8; margin-top: 3mm; }
+.booklet--compact .xq, .booklet--compact .xq-group { break-inside: avoid; }
+.booklet--compact .xq-group { margin: 0 0 2.5mm; padding: 2mm 2.5mm; border: .3mm solid #c9ced8; border-radius: 2.5mm; }
+.booklet--compact .xq-group--passage { break-inside: auto; }
+.booklet--compact .xq { display: block; padding: 1.6mm 0 2mm; border-bottom: .25mm dotted #b8bec9; }
+.booklet--compact .xq-group .xq:last-child { border-bottom: 0; }
+.booklet--compact .xq__q { gap: 2mm; font-size: 10.5pt; line-height: 1.6; margin-bottom: 1.2mm; }
+.booklet--compact .xq__num { min-width: 0; width: 5.6mm; height: 5.6mm; font-size: 8.5pt; background: none; color: inherit; border: .45mm solid currentColor; margin-top: .4mm; }
+.booklet--compact .xq__opts { display: flex; flex-wrap: wrap; gap: .8mm 4mm; padding-inline-start: 7.6mm; }
+.booklet--compact .xq__opt { border: 0; padding: 0; gap: 1.4mm; background: none; font-size: 10pt; flex: 0 1 auto; min-width: 18%; }
+.booklet--compact .xq__letter { width: 4.6mm; height: 4.6mm; border-width: .3mm; font-size: 7.5pt; border-color: currentColor; }
+.booklet--compact .xq__passage { margin: 0 0 1.5mm; padding: 1.5mm 2.5mm; font-size: 9.8pt; line-height: 1.75; border-inline-start-width: .8mm; border-radius: 1.5mm; }
+.booklet--compact .xq__passage b { font-size: 9.5pt; margin-bottom: .5mm; }
+.booklet--compact .xq__figwrap { margin: 0 0 1mm; gap: 1mm; }
+.booklet--compact .xq__figcap { font-size: 9pt; }
+.booklet--compact .xq__fig { padding: 1mm; border: 0; background: none; }
+.booklet--compact .fig-svg { max-height: 36mm; width: 100%; }
+.booklet--compact .quiz__zoom { display: none; }
+.booklet--compact .moe-head { padding: 0 0 2mm; }
+.booklet--compact .moe-head__side { font-size: 9.5pt; line-height: 1.5; gap: 0; }
+.booklet--compact .moe-head__logo img { width: 27mm; }
+.booklet--compact .moe-title { padding: 1.5mm 0 0; }
+.booklet--compact .moe-title h2 { font-size: 13pt; }
+.booklet--compact .moe-title p { font-size: 9.5pt; }
+.booklet--compact .moe-student { margin: 2mm 0 1.5mm; font-size: 9.5pt; }
+.booklet--compact .moe-student td { padding: 1.6mm 2.5mm; }
+.booklet--compact .moe-student .box { width: 9mm; height: 6mm; }
+.booklet--compact .moe-note { font-size: 8.8pt; margin: 0; }
+.bk-end { text-align: center; font-weight: 700; font-size: 9.5pt; margin-top: 3mm; column-span: all; }
+@media (max-width: 760px) { .booklet--compact .bk-body { column-count: 1; } }
+@media print {
+  .booklet--compact { padding: 8mm 10mm 8mm; }
+  .booklet.exam__paper { border: 0; border-radius: 0; box-shadow: none; background: #fff; }
+  .booklet--compact .xq__q, .booklet--compact .xq__opt { color: #000; }
+  .booklet--compact .xq__passage { background: none; border: .3mm solid #999; border-inline-start: .8mm solid #333; }
+  .booklet--compact .xq__passage b, .booklet--compact .xq__figcap { color: #000; }
+  .booklet--compact .bk-body { column-rule-color: #999; }
 }

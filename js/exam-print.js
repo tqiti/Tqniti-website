@@ -58,16 +58,22 @@ function render(test, students, schoolName) {
       h('p', { class: 'moe-note' }, 'تعليمات: اقرأ كل سؤال بعناية، ثم ظلّل دائرة الإجابة الصحيحة في ورقة الإجابة. لكل سؤال إجابة صحيحة واحدة فقط.'));
   };
   const saveHead = () => {
-    const o = { logo: fLogo.checked };
+    const o = { logo: fLogo.checked, layout: layout.value };
     [fRegion, fSchool, fTime, fTerm, fYear].forEach(i => { o[i.dataset.k] = i.value; });
     try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) { /* التخزين غير متاح */ }
   };
   [fRegion, fSchool, fTime, fTerm, fYear, fLogo].forEach(i => i.addEventListener('input', () => { drawHead(); saveHead(); }));
   fLogo.addEventListener('change', () => { drawHead(); saveHead(); });
   drawHead();
-  const booklet = h('section', { class: 'print-section booklet exam__paper', id: 'secBooklet' },
+  const layout = h('select', { id: 'bookletLayout', 'aria-label': 'تنسيق الكراسة' },
+    h('option', { value: 'compact' }, 'مضغوط: عمودان (١٠ أسئلة فأكثر في الورقة)'),
+    h('option', { value: 'normal' }, 'عادي: عمود واحد بخط أكبر'));
+  layout.value = saved.layout === 'normal' ? 'normal' : 'compact';
+  const booklet = h('section', { class: 'print-section booklet exam__paper booklet--' + layout.value, id: 'secBooklet' },
     head,
-    ...renderQuestions(test, { mode: 'print' }));
+    h('div', { class: 'bk-body' }, ...renderQuestions(test, { mode: 'print' })),
+    h('p', { class: 'bk-end' }, 'انتهت الأسئلة — مع تمنياتنا لك بالتوفيق'));
+  layout.addEventListener('change', () => { booklet.className = 'print-section booklet exam__paper booklet--' + layout.value; saveHead(); });
 
   const sheetsBox = h('div', { class: 'sheet-preview' });
   const sheets = h('section', { class: 'print-section sheet-scroll', id: 'secSheets' }, sheetsBox);
@@ -100,6 +106,7 @@ function render(test, students, schoolName) {
     h('div', { class: 'panel no-print' },
       h('b', null, 'ترويسة الاختبار'),
       h('div', { class: 'print-opts print-opts--head' }, lRegion, lSchool, lTime, lTerm, lYear, h('label', null, fLogo, 'شعار الوزارة')),
+      h('div', { class: 'print-opts' }, h('label', null, h('b', null, 'تنسيق الكراسة:'), layout)),
       h('p', { class: 'hint' }, 'تُحفظ هذه البيانات في جهازك وتُستخدم في كل الاختبارات التي تطبعها. الحقول الفارغة تُطبع نقاطاً لتُكتب باليد.'),
       h('hr', { class: 'sep' }),
       h('div', { class: 'print-opts' },
