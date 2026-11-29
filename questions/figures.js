@@ -472,6 +472,8 @@
   };
 
   window.NAFES_FIGS = FIGS;
+  // أدوات الرسم متاحة لملفات الأسئلة المولّدة (gen-*.js)
+  window.NAFES_SVG = { AR, svg, T, L, C, R, P, poly, arrowDefs, A, badge, arc, at, r1, id };
 
   // ---------- الأسئلة ----------
   BANK.math.items.push(
