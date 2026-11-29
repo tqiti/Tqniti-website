@@ -750,3 +750,38 @@ h1, h2, .section__head h2 { font-family: "El Messiri", "Tajawal", sans-serif; }
 .noor input[type=file] { padding: 8px; border: 1px dashed var(--border); border-radius: 10px; background: var(--bg-alt); width: 100%; }
 .add-form label.check-line { display: flex; flex-direction: row; align-items: center; gap: 8px; font-weight: 600; }
 .add-form label.check-line input { width: auto; margin: 0; }
+
+/* ---------- ترويسة الاختبار الرسمية ---------- */
+.moe-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; padding: 6px 0 10px; border-bottom: 2px solid currentColor; }
+.moe-head__side { display: grid; gap: 2px; font-size: .95rem; line-height: 1.6; text-align: center; justify-self: start; }
+.moe-head__side--left { justify-self: end; text-align: start; }
+.moe-head__logo { display: grid; place-items: center; min-width: 120px; }
+.moe-head__logo img { width: 130px; height: auto; }
+.moe-title { text-align: center; padding: 8px 0 4px; }
+.moe-title h2 { margin: 0; font-size: 1.35rem; }
+.moe-title p { margin: 2px 0 0; font-weight: 600; }
+.moe-student { width: 100%; border-collapse: collapse; margin: 8px 0 6px; font-weight: 600; }
+.moe-student td { border: 1.5px solid currentColor; padding: 8px 10px; vertical-align: middle; white-space: nowrap; }
+.moe-student__name { width: 48%; }
+.moe-student .dots { display: inline-block; min-width: 60%; border-bottom: 1.5px dotted currentColor; height: 1em; vertical-align: bottom; }
+.moe-student .dots--s { min-width: 50px; }
+.moe-student__score { text-align: center; width: 1%; }
+.moe-student__score div { display: flex; align-items: center; gap: 4px; justify-content: center; margin-top: 2px; }
+.moe-student .box { display: inline-block; width: 38px; height: 26px; border: 1.5px solid currentColor; border-radius: 4px; }
+.moe-note { font-size: .9rem; margin: 2px 0 6px; }
+.print-opts--head { margin: 8px 0 4px; }
+.print-opts--head input[type=text] { padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; width: 150px; }
+hr.sep { border: 0; border-top: 1px solid var(--border); margin: 12px 0; }
+@media (max-width: 640px) {
+  .moe-head { grid-template-columns: 1fr 1fr; }
+  .moe-head__logo { grid-column: 1 / -1; order: -1; }
+  .moe-head__logo img { width: 100px; }
+  .moe-student td { white-space: normal; }
+}
+@media print {
+  .booklet { padding-top: 10mm; }
+  .moe-head, .moe-student td, .moe-title, .moe-note { color: #000; }
+  .moe-head__side { font-size: 10.5pt; }
+  .moe-head__logo img { width: 34mm; }
+  .moe-title h2 { font-size: 15pt; }
+}

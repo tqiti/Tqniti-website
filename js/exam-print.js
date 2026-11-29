@@ -17,12 +17,56 @@ async function loadStudents(test) {
 
 function render(test, students, schoolName) {
   const meta = `${SUBJECTS[test.subject] || ''} · الصف ${GRADES[test.grade] || ''} · ${qN(test.items.length)}`;
+  // ترويسة رسمية للاختبار (كليشة): بيانات الوزارة والمدرسة يميناً، والشعار وسطاً، وبيانات الاختبار يساراً
+  const KEY = 'mt-print-head';
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { saved = {}; }
+  const field = (k, label, ph, def = '') => {
+    const i = h('input', { type: 'text', value: saved[k] ?? def, placeholder: ph, 'data-k': k });
+    return [i, h('label', null, label, i)];
+  };
+  const [fRegion, lRegion] = field('region', 'المنطقة', 'مثال: الرياض');
+  const [fSchool, lSchool] = field('school', 'المدرسة', 'اسم المدرسة', schoolName);
+  const [fTime, lTime] = field('time', 'الزمن', 'مثال: ٤٥ دقيقة');
+  const [fTerm, lTerm] = field('term', 'الفصل الدراسي', 'مثال: الأول');
+  const [fYear, lYear] = field('year', 'العام الدراسي', 'مثال: ١٤٤٨هـ');
+  const fLogo = h('input', { type: 'checkbox', checked: saved.logo !== false });
+  const dots = (v, n = 22) => v && v.trim() ? v.trim() : '.'.repeat(n);
+  const schoolText = v => !v || !v.trim() ? 'مدرسة ' + dots('', 26) : (/^(مدرسة|مدارس|ابتدائية|متوسطة|ثانوية|مجمع)/.test(v.trim()) ? v.trim() : 'مدرسة ' + v.trim());
+  const head = h('div');
+  const drawHead = () => {
+    const term = fTerm.value.trim(), year = fYear.value.trim();
+    head.replaceChildren(
+      h('div', { class: 'moe-head' },
+        h('div', { class: 'moe-head__side' },
+          h('b', null, 'المملكة العربية السعودية'), h('b', null, 'وزارة التعليم'),
+          h('span', null, 'الإدارة العامة للتعليم بمنطقة ' + dots(fRegion.value, 18)), h('span', null, schoolText(fSchool.value))),
+        h('div', { class: 'moe-head__logo' }, fLogo.checked ? h('img', { src: 'assets/moe-logo.png', alt: 'وزارة التعليم' }) : null),
+        h('div', { class: 'moe-head__side moe-head__side--left' },
+          h('span', null, 'المادة: ', h('b', null, SUBJECTS[test.subject] || '')),
+          h('span', null, 'الصف: ', h('b', null, GRADES[test.grade] || '')),
+          h('span', null, 'الزمن: ', h('b', null, fmt(dots(fTime.value, 12)))),
+          h('span', null, 'عدد الأسئلة: ', h('b', null, fmt(test.items.length))))),
+      h('div', { class: 'moe-title' },
+        h('h2', null, test.title),
+        term || year ? h('p', null, fmt(['الفصل الدراسي ' + (term || '......'), year ? 'للعام الدراسي ' + year : ''].filter(Boolean).join(' '))) : null),
+      h('table', { class: 'moe-student' }, h('tbody', null, h('tr', null,
+        h('td', { class: 'moe-student__name' }, 'اسم الطالب: ', h('span', { class: 'dots' })),
+        h('td', null, 'الفصل: ', h('span', { class: 'dots dots--s' })),
+        h('td', null, 'رقم الجلوس: ', h('span', { class: 'dots dots--s' })),
+        h('td', { class: 'moe-student__score' }, 'الدرجة', h('div', null, h('span', { class: 'box' }), fmt(` / ${test.items.length}`)))))),
+      h('p', { class: 'moe-note' }, 'تعليمات: اقرأ كل سؤال بعناية، ثم ظلّل دائرة الإجابة الصحيحة في ورقة الإجابة. لكل سؤال إجابة صحيحة واحدة فقط.'));
+  };
+  const saveHead = () => {
+    const o = { logo: fLogo.checked };
+    [fRegion, fSchool, fTime, fTerm, fYear].forEach(i => { o[i.dataset.k] = i.value; });
+    try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) { /* التخزين غير متاح */ }
+  };
+  [fRegion, fSchool, fTime, fTerm, fYear, fLogo].forEach(i => i.addEventListener('input', () => { drawHead(); saveHead(); }));
+  fLogo.addEventListener('change', () => { drawHead(); saveHead(); });
+  drawHead();
   const booklet = h('section', { class: 'print-section booklet exam__paper', id: 'secBooklet' },
-    h('div', { class: 'booklet-head' },
-      h('small', { class: 'muted' }, `معيار التفوق · ${schoolName}`),
-      h('h2', null, test.title),
-      h('div', { class: 'name-line' }, h('span', null, meta), h('span', null, 'اسم الطالب: ..............................')),
-      h('p', { class: 'muted' }, 'اقرأ كل سؤال بعناية، ثم ظلّل دائرة الإجابة الصحيحة في ورقة الإجابة.')),
+    head,
     ...renderQuestions(test, { mode: 'print' }));
 
   const sheetsBox = h('div', { class: 'sheet-preview' });
@@ -54,6 +98,10 @@ function render(test, students, schoolName) {
         h('button', { type: 'button', class: 'btn btn--primary', onclick: () => window.print() }, '🖨 طباعة'),
         h('a', { class: 'btn btn--ghost', href: `exam-grade.html?id=${encodeURIComponent(id)}` }, 'التصحيح والنتائج'))),
     h('div', { class: 'panel no-print' },
+      h('b', null, 'ترويسة الاختبار'),
+      h('div', { class: 'print-opts print-opts--head' }, lRegion, lSchool, lTime, lTerm, lYear, h('label', null, fLogo, 'شعار الوزارة')),
+      h('p', { class: 'hint' }, 'تُحفظ هذه البيانات في جهازك وتُستخدم في كل الاختبارات التي تطبعها. الحقول الفارغة تُطبع نقاطاً لتُكتب باليد.'),
+      h('hr', { class: 'sep' }),
       h('div', { class: 'print-opts' },
         toggle('secBooklet', 'كراسة الأسئلة'),
         toggle('secSheets', fmt(`أوراق الإجابة (${students.length} باسم الطالب)`)),
