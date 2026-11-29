@@ -19,7 +19,7 @@ function render(test, students, schoolName) {
   const meta = `${SUBJECTS[test.subject] || ''} · الصف ${GRADES[test.grade] || ''} · ${qN(test.items.length)}`;
   const booklet = h('section', { class: 'print-section booklet exam__paper', id: 'secBooklet' },
     h('div', { class: 'booklet-head' },
-      h('small', { class: 'muted' }, `إنجاز نافس · ${schoolName}`),
+      h('small', { class: 'muted' }, `معيار التفوق · ${schoolName}`),
       h('h2', null, test.title),
       h('div', { class: 'name-line' }, h('span', null, meta), h('span', null, 'اسم الطالب: ..............................')),
       h('p', { class: 'muted' }, 'اقرأ كل سؤال بعناية، ثم ظلّل دائرة الإجابة الصحيحة في ورقة الإجابة.')),

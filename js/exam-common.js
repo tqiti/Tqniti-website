@@ -135,7 +135,7 @@ export function answerSheet(test, { student = null, index = null, schoolName = '
   const sheet = h('div', { class: 'omr-sheet' });
   for (const [x, y] of SHEET.markers) sheet.append(mm(h('div', { class: 'omr-marker' }), x - SHEET.marker / 2, y - SHEET.marker / 2, SHEET.marker, SHEET.marker));
   const head = mm(h('div', { class: 'omr-head' },
-    h('div', { class: 'omr-brand' }, 'إنجاز نافس · ورقة الإجابة'),
+    h('div', { class: 'omr-brand' }, 'معيار التفوق · ورقة الإجابة'),
     h('div', { class: 'omr-title' }, test.title),
     h('div', { class: 'omr-meta' }, `${SUBJECTS[test.subject] || ''} · الصف ${GRADES[test.grade] || ''} · ${qN(n)}${schoolName ? ' · ' + schoolName : ''}`),
     h('div', { class: 'omr-name' }, h('span', null, 'اسم الطالب: '), h('b', null, student ? student.name : ''), index != null ? h('span', { class: 'omr-idx' }, `ورقة رقم ${fmt(index)}`) : null),

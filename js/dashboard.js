@@ -550,7 +550,7 @@ async function createMember(ctx, { name, role, grade, subject }) {
 function printCards(rows, schoolName) {
   document.getElementById('printArea')?.remove();
   const area = h('div', { id: 'printArea' }, rows.map(c => h('div', { class: 'pcard' },
-    h('div', { class: 'pcard__brand' }, 'إنجاز نافس'),
+    h('div', { class: 'pcard__brand' }, 'معيار التفوق'),
     h('b', { class: 'pcard__name' }, c.name),
     h('span', { class: 'pcard__meta' }, `${roleDetail(c)} · ${schoolName}`),
     h('dl', null,
