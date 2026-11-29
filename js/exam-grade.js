@@ -1,6 +1,7 @@
 // صفحة التصحيح الآلي: تصوير ورقة الإجابة وقراءتها، أو إدخال الإجابات يدوياً، ثم حفظ النتيجة في تقرير الطالب.
 import { configured, db, F, onUser, errorText } from './fb.js';
 import { h, fmt, qN, countAr, SUBJECTS, GRADES, dateText, notConfiguredBox } from './ui.js';
+import { downloadXLSX } from './noor.js';
 import { LETTERS, gradeAnswers, correctPos, imageToCanvas, scanSheet, drawScanOverlay, questionMap } from './exam-common.js';
 
 const app = document.getElementById('app');
@@ -213,6 +214,18 @@ function render(test, me, students, results, canGrade = true) {
       .map(([i, l, v]) => h('div', { class: 'stat-card' }, h('span', { class: 'stat-card__icon' }, i), h('div', null, h('strong', null, v), h('span', null, l)))));
   };
 
+  // ملف Excel مرتب بالأسماء لتسهيل رصد الدرجات في نظام نور
+  const exportXLSX = async btn => {
+    btn.disabled = true;
+    try {
+      const rows = students.map(s => ({ s, r: results[s.id] })).sort((a, b) => a.s.name.localeCompare(b.s.name, 'ar'));
+      await downloadXLSX(`درجات-${test.title}.xlsx`.replace(/[\\/:*?"<>|]/g, '-'), 'الدرجات', [
+        ['م', 'اسم الطالب', 'الصف', 'الدرجة', 'الدرجة الكاملة', 'النسبة ٪', 'طريقة التصحيح'],
+        ...rows.map(({ s, r }, i) => [i + 1, s.name, GRADES[s.grade] || '', r ? r.score : 'لم يُصحَّح', r ? r.total : n, r ? r.pct : '', r ? (r.source === 'paper' ? 'ورقي' : 'إلكتروني') : ''])
+      ]);
+    } catch (e) { console.error(e); alert(e.message || 'تعذّر التصدير.'); }
+    btn.disabled = false;
+  };
   const analysisBox = h('div');
   const drawAnalysis = () => analysisBox.replaceChildren(analysisPanel(test, results));
   fillPick(); drawTable(); drawStats(); drawAnalysis();
@@ -232,7 +245,8 @@ function render(test, me, students, results, canGrade = true) {
         h('p', { class: 'hint' }, 'صوّر الورقة كاملة من الأعلى، بحيث تظهر المربعات السوداء الأربعة في زواياها، في مكان جيد الإضاءة. يقرأ الموقع الدوائر المظللة ويصحّحها، ثم تراجعها وتحفظها.')) :
         h('p', { class: 'muted' }, 'لا يوجد طلاب مكلّفون بهذا الاختبار.')) : null,
     work,
-    h('div', { class: 'panel' }, h('div', { class: 'panel__head' }, h('h2', null, 'النتائج')), tableBox),
+    h('div', { class: 'panel' }, h('div', { class: 'panel__head' }, h('h2', null, 'النتائج'),
+      h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: e => exportXLSX(e.target) }, '⬇️ تصدير Excel لرصد الدرجات')), tableBox),
     analysisBox);
 }
 

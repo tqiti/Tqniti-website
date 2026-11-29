@@ -2,6 +2,7 @@
 import { configured, db, F, onUser, logout, errorText, createAccount, changePassword, USER_DOMAIN, usernameOf } from './fb.js';
 import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, planState, LINK_DAYS, newLinkCode, linkChild } from './ui.js';
 import { pickQuestions, availableCount } from './exam-common.js';
+import { readNoorFile, nameKey } from './noor.js';
 
 const BANK = window.NAFES_BANK || {};
 const dN = n => countAr(n, ['يوم', 'يومان', 'أيام', 'يوماً']);
@@ -639,7 +640,7 @@ async function teacherView(me) {
   const plan = planState(schoolSnap && schoolSnap.exists() ? schoolSnap.data() : null);
   const ready = tests !== null && creds !== null;
   const ctx = { schoolId: sid, schoolName: me.schoolName, city: me.city || '', createdBy: me.uid, teacherId: me.uid };
-  const addPanel = ready ? addAccountsPanel(ctx, { allowTeachers: false, guard: (r, n) => planBlock(plan, students.length, n) }, made => {
+  const addPanel = ready ? addAccountsPanel(ctx, { allowTeachers: false, guard: (r, n) => planBlock(plan, students.length, n), existing: () => students.map(x => x.name) }, made => {
     made.forEach(({ user, cred }) => { students.push(user); creds.unshift(cred); });
     render();
   }) : rulesNotice('إضافة طلابي وإنشاء الاختبارات');
@@ -735,7 +736,7 @@ function credentialsCSV(rows, schoolName) {
 }
 
 // The add-accounts form is built once so typed names and messages survive re-renders.
-function addAccountsPanel(ctx, { allowTeachers = true, guard = null } = {}, onCreated) {
+function addAccountsPanel(ctx, { allowTeachers = true, guard = null, existing = () => [] } = {}, onCreated) {
   const opt = (v, t) => h('option', { value: v }, t);
   const role = h('select', { id: 'newRole' }, opt('student', 'طلاب'), allowTeachers ? opt('teacher', 'معلمون') : null);
   const grade = h('select', { id: 'newGrade' }, Object.entries(GRADES).map(([k, v]) => opt(k, v)));
@@ -755,28 +756,86 @@ function addAccountsPanel(ctx, { allowTeachers = true, guard = null } = {}, onCr
     const blocked = guard && guard(role.value, lines.length);
     if (blocked) { msg.textContent = blocked; msg.className = 'form__msg err'; return; }
     go.disabled = true;
+    const failed = await createAll(lines.map(n => ({ name: n, role: role.value, grade: Number(grade.value), subject: subject.value })), msg);
+    names.value = failed.map(x => x.name).join('\n');
+    if (failed.length) msg.textContent += ' بقيت الأسماء في المربع لإعادة المحاولة.';
+    go.disabled = false;
+  });
+
+  // ينشئ الحسابات واحداً واحداً، ويتوقف عند حد Firebase أو انقطاع الاتصال. يعيد ما لم يُنشأ.
+  async function createAll(items, out) {
     const made = [], failed = [];
     let stopped = '';
-    for (let i = 0; i < lines.length; i++) {
-      msg.textContent = fmt(`جارٍ إنشاء الحساب ${i + 1} من ${lines.length}…`); msg.className = 'form__msg';
-      try {
-        made.push(await createMember(ctx, { name: lines[i], role: role.value, grade: Number(grade.value), subject: subject.value }));
-      } catch (e) {
+    for (let i = 0; i < items.length; i++) {
+      out.textContent = fmt(`جارٍ إنشاء الحساب ${i + 1} من ${items.length}…`); out.className = 'form__msg';
+      try { made.push(await createMember(ctx, items[i])); }
+      catch (e) {
         console.error(e);
-        failed.push(lines[i]);
+        failed.push(items[i]);
         if (['auth/too-many-requests', 'auth/quota-exceeded', 'permission-denied', 'auth/network-request-failed'].includes(e.code)) {
-          stopped = errorText(e);
-          failed.push(...lines.slice(i + 1));
-          break;
+          stopped = errorText(e); failed.push(...items.slice(i + 1)); break;
         }
       }
     }
-    names.value = failed.join('\n');
-    go.disabled = false;
     onCreated(made);
-    msg.textContent = (made.length ? `تم إنشاء ${accCount(made.length)}.` : 'لم يُنشأ أي حساب.') + (failed.length && made.length ? ` لم يُنشأ ${accCount(failed.length)}، وبقيت الأسماء في المربع لإعادة المحاولة.` : '') + (stopped ? ' ' + stopped : '');
-    msg.className = 'form__msg ' + (failed.length ? 'err' : 'ok');
+    out.textContent = (made.length ? `تم إنشاء ${accCount(made.length)}.` : 'لم يُنشأ أي حساب.') + (failed.length && made.length ? ` لم يُنشأ ${accCount(failed.length)}.` : '') + (stopped ? ' ' + stopped : '');
+    out.className = 'form__msg ' + (failed.length ? 'err' : 'ok');
+    return failed;
+  }
+
+  // ---------- الاستيراد من نور ----------
+  const nFile = h('input', { type: 'file', id: 'noorFile', accept: '.xls,.xlsx,.csv' });
+  const nGrade = h('select', { id: 'noorGrade' }, opt('', 'من عمود الصف في الملف'), ...Object.entries(GRADES).map(([k, v]) => opt(k, v)));
+  const nSkip = h('input', { type: 'checkbox', checked: true });
+  const nBox = h('div');
+  const nMsg = h('p', { class: 'form__msg', role: 'status', 'aria-live': 'polite' });
+  let pending = [];
+  const nGo = h('button', { type: 'button', class: 'btn btn--primary', hidden: true });
+  const preview = async () => {
+    const f = nFile.files[0];
+    if (!f) return;
+    nBox.replaceChildren(h('p', { class: 'muted' }, 'جارٍ قراءة الملف…')); nGo.hidden = true; nMsg.textContent = '';
+    try {
+      const r = await readNoorFile(f, nGrade.value ? Number(nGrade.value) : null);
+      const have = new Set(existing().map(nameKey));
+      const isNew = st => !have.has(nameKey(st.name));
+      const fresh = r.students.filter(isNew), already = r.students.length - fresh.length;
+      pending = (nSkip.checked ? fresh : r.students).map(st => ({ name: st.name, role: 'student', grade: st.grade, subject: '' }));
+      const byGrade = Object.keys(GRADES).map(g => [g, pending.filter(x => x.grade === Number(g)).length]).filter(([, n]) => n);
+      nBox.replaceChildren(...[
+        h('div', { class: 'notice ' + (pending.length ? 'notice--ok' : '') },
+          h('b', null, `في الملف ${sN(r.students.length)} من الصفوف المشمولة` + (pending.length !== r.students.length ? `، سيُنشأ منها ${accCount(pending.length)}` : '') + '.'),
+          h('ul', { class: 'weak-list' },
+            ...byGrade.map(([g, n]) => h('li', null, `${GRADES[g]}: ${fmt(n)}`)),
+            already ? h('li', null, `موجودون مسبقاً في المنصة بالاسم نفسه: ${fmt(already)}${nSkip.checked ? ' (سيتم تخطيهم)' : ''}`) : null,
+            r.skippedGrade ? h('li', null, `من صفوف غير مشمولة (المنصة للثالث والسادس الابتدائي والثالث المتوسط): ${fmt(r.skippedGrade)}` + (!r.hasGrade && !nGrade.value ? ' — لا يوجد عمود للصف، اختر الصف من القائمة' : '')) : null,
+            r.dup ? h('li', null, `مكررون في الملف وتم تخطيهم: ${fmt(r.dup)}`) : null)),
+        pending.length ? table([['#', (x) => fmt(pending.indexOf(x) + 1)], ['الاسم', x => x.name], ['الصف', x => GRADES[x.grade]]], pending.slice(0, 8)) : null,
+        pending.length > 8 ? h('p', { class: 'muted' }, fmt(`… و${pending.length - 8} غيرهم`)) : null].filter(Boolean));
+      nGo.textContent = `إنشاء حسابات ${accCount(pending.length)}`;
+      nGo.hidden = !pending.length;
+    } catch (e) { console.error(e); nBox.replaceChildren(h('div', { class: 'notice notice--warn' }, h('b', null, e.message || 'تعذّرت قراءة الملف.'))); }
+  };
+  [nFile, nGrade, nSkip].forEach(x => x.addEventListener('change', preview));
+  nGo.addEventListener('click', async () => {
+    const students = pending.length;
+    const blocked = guard && guard('student', students);
+    if (blocked) { nMsg.textContent = blocked; nMsg.className = 'form__msg err'; return; }
+    if (!confirm(`إنشاء حسابات ${accCount(students)} من ملف نور؟`)) return;
+    nGo.disabled = true;
+    pending = await createAll(pending, nMsg);
+    nGo.textContent = `إعادة المحاولة لـ ${accCount(pending.length)}`;
+    nGo.hidden = !pending.length; nGo.disabled = false;
+    if (pending.length) nMsg.textContent += ' اضغط «إعادة المحاولة» لاحقاً لإكمال الباقي.';
   });
+  const noorBox = h('details', { class: 'test-new noor' },
+    h('summary', null, '📥 استيراد الطلاب من نظام نور (Excel)'),
+    h('div', { class: 'add-form' },
+      h('p', { class: 'muted' }, 'صدّر قائمة الطلاب من نظام نور بصيغة Excel، ثم ارفع الملف هنا. تقرأ المنصة اسم الطالب وصفه، وتنشئ لكل طالب حساباً باسم مستخدم وكلمة مرور. الملف يُقرأ في جهازك فقط ولا يُرفع، ولا يُحفظ رقم الهوية.'),
+      h('div', { class: 'add-form__row' }, h('label', null, 'ملف نور', nFile), h('label', null, 'الصف', nGrade)),
+      h('label', { class: 'check-line' }, nSkip, h('span', null, 'تخطّي الطلاب الموجودين مسبقاً بالاسم نفسه')),
+      nBox,
+      h('div', { class: 'add-form__actions' }, nGo, nMsg)));
 
   return panel(allowTeachers ? 'إضافة طلاب ومعلمين' : 'إضافة طلابي', null,
     h('p', { class: 'muted' }, 'يُنشأ لكل اسم حساب مفعّل باسم مستخدم وكلمة مرور عشوائية، ويظهر في جدول «بيانات الدخول» لتطبعه أو تنزّله.'),
@@ -784,6 +843,7 @@ function addAccountsPanel(ctx, { allowTeachers = true, guard = null } = {}, onCr
       h('div', { class: 'add-form__row' }, allowTeachers ? h('label', null, 'نوع الحسابات', role) : null, gradeWrap, subjWrap),
       h('label', null, 'الأسماء', names),
       h('div', { class: 'add-form__actions' }, go, msg)),
+    noorBox,
     h('p', { class: 'hint' }, 'يسمح Firebase افتراضياً بإنشاء ١٠٠ حساب في الساعة. لأعداد أكبر ارفع الحد من Authentication ← Settings ← Sign-up quota.'));
 }
 
@@ -808,7 +868,7 @@ async function schoolView(me) {
   catch (e) { console.warn('credentials unavailable', e); }
 
   const addPanel = creds ? addAccountsPanel({ schoolId: me.uid, schoolName: me.schoolName, city: me.city || '', createdBy: me.uid },
-    { allowTeachers: true, guard: (r, n) => planBlock(plan(), studentsNow(), r === 'student' ? n : 0) }, made => {
+    { allowTeachers: true, guard: (r, n) => planBlock(plan(), studentsNow(), r === 'student' ? n : 0), existing: () => members.filter(m => m.role === 'student').map(m => m.name) }, made => {
     made.forEach(({ user, cred }) => { members.push(user); creds.unshift(cred); });
     render();
   }) : panel('إضافة طلاب ومعلمين', null, h('div', { class: 'notice' },

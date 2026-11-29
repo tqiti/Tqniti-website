@@ -746,3 +746,7 @@ h1, h2, .section__head h2 { font-family: "El Messiri", "Tajawal", sans-serif; }
 .child__more { margin-top: 14px; }
 .child__more summary { cursor: pointer; font-weight: 700; color: var(--primary); margin-bottom: 12px; }
 .cards.join { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+.noor { margin-top: 18px; }
+.noor input[type=file] { padding: 8px; border: 1px dashed var(--border); border-radius: 10px; background: var(--bg-alt); width: 100%; }
+.add-form label.check-line { display: flex; flex-direction: row; align-items: center; gap: 8px; font-weight: 600; }
+.add-form label.check-line input { width: auto; margin: 0; }
