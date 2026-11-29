@@ -35,7 +35,7 @@
 3. **أنشئ قاعدة البيانات:** من **Build ← Firestore Database ← Create database** اختر **Production mode** وأقرب منطقة متاحة.
 4. **انشر قواعد الأمان:** من **Firestore Database ← Rules** احذف المحتوى الموجود، والصق محتوى الملف `firestore.rules` كاملاً، ثم اضغط **Publish**.
 5. **انسخ إعدادات الربط:** من **Project settings (⚙️) ← General ← Your apps** اضغط أيقونة الويب `</>` وسجّل تطبيقاً، ثم انسخ القيم إلى الملف `firebase-config.js` وارفعه إلى المستودع. هذه القيم ليست سرية، والحماية تتم بقواعد الأمان.
-6. **اسمح بنطاق الموقع:** من **Authentication ← Settings ← Authorized domains** أضف `tqiti.github.io`.
+6. **اسمح بنطاق الموقع:** من **Authentication ← Settings ← Authorized domains** أضف `tqiti.github.io` و`meyar-edu.com` و`www.meyar-edu.com`.
 7. **عيّن أول مدير:**
    - سجّل حساباً من الموقع نفسه (كطالب مثلاً).
    - افتح **Firestore Database ← Data ← users** وافتح المستند الذي يحمل بريدك.
@@ -123,3 +123,9 @@
 - الشعار الكامل بالاسم والشعار التسويقي: `assets/logo-full.png` (خلفية بيضاء) و`assets/logo-full-navy.png` (خلفية كحلية).
 - الخطوط: El Messiri للعناوين والاسم، وTajawal للنصوص.
 - اسم النطاق الداخلي للحسابات `accounts.enjaz.invalid` بقي كما هو حتى تعمل الحسابات الموجودة.
+
+## النطاق
+
+- نطاق الموقع `meyar-edu.com`، ومحدد في الملف `CNAME`.
+- سجلات DNS المطلوبة عند المسجّل: أربعة سجلات A للجذر `@` على `185.199.108.153` و`185.199.109.153` و`185.199.110.153` و`185.199.111.153`، وسجل CNAME للاسم `www` على `tqiti.github.io`.
+- بعد ظهور النطاق في GitHub ← Settings ← Pages فعّل **Enforce HTTPS**.
