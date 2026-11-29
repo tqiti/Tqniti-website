@@ -668,3 +668,20 @@ label.xq__opt:hover { border-color: var(--primary); }
 .stu-pick label { display: flex; gap: 8px; align-items: center; font-weight: 400; min-width: 0; }
 .stu-pick .stu-all { grid-column: 1 / -1; font-weight: 700; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
 @media print { body.printing #printArea.report .stat-cards { grid-template-columns: repeat(3, 1fr); } }
+
+/* ---------- تحليل المهارات والمتابعة ---------- */
+.badge--mid { background: rgba(245,158,11,.16); color: #b45309; }
+.notice--warn { background: rgba(239,68,68,.07); color: inherit; border-color: rgba(239,68,68,.3); }
+.notice--warn b { color: #dc2626; }
+.notice--warn ol { margin: 4px 0 0; padding-inline-start: 22px; display: grid; gap: 4px; }
+.notice--ok { background: rgba(16,185,129,.08); color: inherit; border-color: rgba(16,185,129,.3); }
+.panel .notice { margin-bottom: 14px; }
+.weak-list { margin: 8px 0 0; padding-inline-start: 22px; display: grid; gap: 6px; }
+.stu-filter { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-weight: 600; }
+.panel__actions select { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--text); font: inherit; }
+.item-dist { display: flex; gap: 4px; flex-wrap: wrap; }
+.item-dist span { padding: 1px 7px; border-radius: 6px; background: var(--bg-alt); font-size: .82rem; white-space: nowrap; }
+.item-dist span.is-key { background: rgba(16,185,129,.16); color: #059669; font-weight: 700; }
+.item-dist span.is-trap { background: rgba(239,68,68,.12); color: #dc2626; font-weight: 700; }
+.item-q { max-width: 420px; }
+.tbl td.item-q { white-space: normal; min-width: 240px; }

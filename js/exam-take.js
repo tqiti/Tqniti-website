@@ -12,7 +12,7 @@ const back = () => h('a', { class: 'btn btn--primary', href: 'dashboard.html' },
 function header(test) {
   return h('div', { class: 'exam__head' },
     h('div', null, h('h1', null, test.title),
-      h('p', { class: 'muted' }, `${SUBJECTS[test.subject] || ''} · الصف ${GRADES[test.grade] || ''} · ${qN(test.items.length)} · المعلم: ${test.ownerName || ''}`)));
+      h('p', { class: 'muted' }, `${SUBJECTS[test.subject] || ''} · الصف ${GRADES[test.grade] || ''} · ${qN(test.items.length)} · ${test.ownerRole === 'school' ? 'المدرسة' : 'المعلم'}: ${test.ownerName || ''}`)));
 }
 
 function showResult(test, r) {

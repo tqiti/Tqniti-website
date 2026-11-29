@@ -150,11 +150,18 @@ async function studentView(me) {
       h('div', null, h('h1', null, `أهلاً ${me.name} 👋`), h('p', { class: 'muted' }, `الصف ${gradeText(me.grade)} · ${me.schoolName || 'حساب مستقل'}`)),
       h('a', { class: 'btn btn--primary', href: 'index.html#practice' }, 'تدرّب الآن')),
     statCards([['📝', 'اختبارات منجزة', results.length], ['📊', 'متوسط النسبة', pctText(avg(results))], ['🏆', 'أفضل نتيجة', pctText(best)], ['📌', 'اختبارات بانتظارك', pending]]),
-    tests.length ? panel('اختبارات من معلميك', null, table([
-      ['الاختبار', t => t.title], ['المادة', t => SUBJECTS[t.subject] || ''], ['المعلم', t => t.ownerName || '—'], ['الأسئلة', t => fmt(t.items.length)],
+    tests.length ? panel('اختبارات من معلميك ومدرستك', null, table([
+      ['الاختبار', t => t.title], ['المادة', t => SUBJECTS[t.subject] || ''], ['من', t => t.ownerName || '—'], ['الأسئلة', t => fmt(t.items.length)],
       ['النتيجة', t => done.has(t.id) ? h('b', { class: done.get(t.id).pct >= 80 ? 'ok' : done.get(t.id).pct >= 50 ? 'mid' : 'err' }, pctText(done.get(t.id).pct)) : h('span', { class: 'badge badge--pending' }, 'لم يُحل')],
       ['', t => h('a', { class: 'btn btn--xs ' + (done.has(t.id) ? 'btn--ghost' : 'btn--primary'), href: `exam.html?id=${encodeURIComponent(t.id)}` }, done.has(t.id) ? 'مراجعة الإجابات' : 'ابدأ الاختبار')]
     ], tests)) : null,
+    (() => {
+      const weak = Object.keys(SUBJECTS).flatMap(s => weakDomains(results, s).map(w => ({ s, ...w })));
+      return results.length ? panel('مهارات تحتاج إلى تحسين', null, weak.length
+        ? h('div', null, h('p', { class: 'muted' }, 'معايير كانت نسبتك فيها أقل من ٦٠٪. تدرّب عليها من صفحة التدريب باختيار المادة والمعيار.'),
+          h('ul', { class: 'weak-list' }, weak.map(w => h('li', null, h('b', null, domainName(w.s, w.d)), ` (${SUBJECTS[w.s]}) `, pctB(w.p)))))
+        : h('p', { class: 'ok' }, 'أحسنت! لا توجد معايير دون ٦٠٪ في نتائجك.')) : null;
+    })(),
     panel('مستواك في كل معيار', null, subjectReport(results)),
     panel('سجل الاختبارات', null, resultsTable(results, { showStudent: false })));
 }
@@ -227,8 +234,12 @@ function printReport(content) {
 }
 
 // قسم «اختباراتي»: إنشاء اختبار من بنك الأسئلة وتعيينه للطلاب، وقائمة الاختبارات مع الطباعة والتصحيح
-function testsPanel(me, students, tests, results, onChange) {
+function testsPanel(me, students, tests, results, onChange, { title: panelTitle = 'اختباراتي', teachers = [] } = {}) {
   const B = window.NAFES_BANK || {};
+  const isSchool = me.role === 'school';
+  const schoolId = isSchool ? me.uid : me.schoolId;
+  const teacherPick = isSchool && teachers.length ? h('select', { id: 'tTeacher' },
+    h('option', { value: '' }, 'كل طلاب الصف'), ...teachers.map(t => h('option', { value: t.id }, `طلاب ${t.name}`))) : null;
   const opt = (v, t, sel) => h('option', { value: String(v), selected: !!sel }, t);
   const subj = h('select', { id: 'tSubject' }, Object.entries(SUBJECTS).map(([k, v]) => opt(k, v, k === (me.subject || 'math'))));
   const grade = h('select', { id: 'tGrade' });
@@ -245,10 +256,11 @@ function testsPanel(me, students, tests, results, onChange) {
   const fillStudents = () => {
     const g = Number(grade.value);
     const inGrade = students.filter(x => x.grade === g && x.status === 'active').sort((a, b) => a.name.localeCompare(b.name, 'ar'));
-    const anyMine = inGrade.some(x => x.teacherId === me.uid);
+    const owner = teacherPick && teacherPick.value ? teacherPick.value : me.uid;
+    const anyMine = inGrade.some(x => x.teacherId === owner);
     box.replaceChildren(...(inGrade.length ? [
       h('label', { class: 'stu-all' }, h('input', { type: 'checkbox', checked: true, onchange: e => box.querySelectorAll('input[data-uid]').forEach(c => { c.checked = e.target.checked; }) }), 'تحديد الكل'),
-      ...inGrade.map(x => h('label', null, h('input', { type: 'checkbox', 'data-uid': x.id, checked: anyMine ? x.teacherId === me.uid : true }), x.name, x.teacherId === me.uid ? h('small', { class: 'muted' }, ' (طالبي)') : null))
+      ...inGrade.map(x => h('label', null, h('input', { type: 'checkbox', 'data-uid': x.id, checked: anyMine ? x.teacherId === owner : true }), x.name, !isSchool && x.teacherId === me.uid ? h('small', { class: 'muted' }, ' (طالبي)') : null))
     ] : [h('p', { class: 'muted' }, 'لا يوجد طلاب مفعّلون في هذا الصف بعد. أضف طلابك أولاً.')]));
   };
   const update = () => {
@@ -260,6 +272,7 @@ function testsPanel(me, students, tests, results, onChange) {
   subj.addEventListener('change', () => { fillGrade(); fillDomain(); fillStudents(); update(); });
   grade.addEventListener('change', () => { fillStudents(); update(); });
   domain.addEventListener('change', update);
+  if (teacherPick) teacherPick.addEventListener('change', fillStudents);
   fillGrade(); fillDomain(); fillStudents(); update();
 
   const listBox = h('div');
@@ -271,7 +284,7 @@ function testsPanel(me, students, tests, results, onChange) {
     ['المتوسط', t => pctText(avg(results.filter(r => r.testId === t.id)))],
     ['', t => h('div', { class: 'row-actions' },
       h('a', { class: 'btn btn--xs btn--primary', href: `exam-print.html?id=${encodeURIComponent(t.id)}` }, '🖨 طباعة'),
-      h('a', { class: 'btn btn--xs btn--ok', href: `exam-grade.html?id=${encodeURIComponent(t.id)}` }, '✔ التصحيح والنتائج'),
+      h('a', { class: 'btn btn--xs btn--ok', href: `exam-grade.html?id=${encodeURIComponent(t.id)}` }, '✔ التصحيح والتحليل'),
       h('button', { type: 'button', class: 'btn btn--xs btn--danger', onclick: async e => {
         if (!confirm(`حذف «${t.title}»؟ تبقى نتائج الطلاب محفوظة في تقاريرهم.`)) return;
         e.target.disabled = true;
@@ -292,7 +305,7 @@ function testsPanel(me, students, tests, results, onChange) {
     const data = {
       title: title.value.trim().slice(0, 80), subject: subj.value, grade: Number(grade.value), domain: domain.value,
       items: pickQuestions({ subject: subj.value, grade: grade.value, domain: domain.value, count: n }),
-      studentIds: ids, ownerId: me.uid, ownerName: me.name, schoolId: me.schoolId, createdAt: F.serverTimestamp()
+      studentIds: ids, ownerId: me.uid, ownerName: isSchool ? (me.schoolName || me.name) : me.name, ownerRole: me.role, schoolId, createdAt: F.serverTimestamp()
     };
     try {
       const ref = await F.addDoc(col('tests'), data);
@@ -306,18 +319,148 @@ function testsPanel(me, students, tests, results, onChange) {
     go.disabled = false;
   });
 
-  const node = panel('اختباراتي', null,
-    h('details', { class: 'test-new', open: !tests.length },
+  const details = h('details', { class: 'test-new', open: !tests.length },
       h('summary', null, '➕ إنشاء اختبار جديد'),
       h('div', { class: 'add-form' },
         h('label', null, 'عنوان الاختبار', title),
         h('div', { class: 'add-form__row' }, h('label', null, 'المادة', subj), h('label', null, 'الصف', grade), h('label', null, 'المعيار', domain), h('label', null, 'عدد الأسئلة', count)),
         avail,
-        h('div', null, h('b', null, 'الطلاب المكلّفون بالاختبار'), box),
+        h('div', null, h('b', null, 'الطلاب المكلّفون بالاختبار'), teacherPick ? h('label', { class: 'stu-filter' }, 'تحديد: ', teacherPick) : null, box),
         h('div', { class: 'add-form__actions' }, go, msg),
-        h('p', { class: 'hint' }, 'تُختار الأسئلة عشوائياً من البنك، وتبقى أسئلة النص أو الشكل الواحد متتالية. يحل الطالب الاختبار من حسابه فيُصحَّح فوراً، أو تطبعه وتصحّح أوراق الإجابة بتصويرها.'))),
-    listBox);
-  return { node, refreshList };
+        h('p', { class: 'hint' }, 'تُختار الأسئلة عشوائياً من البنك، وتبقى أسئلة النص أو الشكل الواحد متتالية. يحل الطالب الاختبار من حسابه فيُصحَّح فوراً، أو تطبعه وتصحّح أوراق الإجابة بتصويرها من الموقع نفسه.')));
+  const node = panel(panelTitle, null, details, listBox);
+
+  // اختبار علاجي جاهز: يملأ النموذج بالمادة والصف والمعيار والطلاب المحددين
+  const prefill = ({ subject, grade: g, domain: d, studentIds }) => {
+    subj.value = subject; fillGrade(); grade.value = String(g); fillDomain(); domain.value = d;
+    if (teacherPick) teacherPick.value = '';
+    fillStudents();
+    if (studentIds && studentIds.length) box.querySelectorAll('input[data-uid]').forEach(c => { c.checked = studentIds.includes(c.dataset.uid); });
+    title.value = `اختبار علاجي: ${domainName(subject, d)} — الصف ${GRADES[g]}`; title.dataset.touched = '1';
+    update();
+    details.open = true;
+    msg.textContent = 'جُهّز اختبار علاجي للطلاب الذين يحتاجون دعماً في هذا المعيار. راجع الإعدادات ثم اضغط «إنشاء الاختبار».';
+    msg.className = 'form__msg ok';
+    details.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  return { node, refreshList, prefill };
+}
+
+// ---------- تحليل المهارات ----------
+const LEVELS = { k: 'معرفة', a: 'تطبيق', r: 'استدلال' };
+const rate = v => v && v.n ? Math.round(v.ok / v.n * 100) : null;
+const gradeOfResult = r => Number(r.studentGrade) || Number(r.gradeFilter) || 0;
+function tally(rs, key) {
+  const out = {};
+  rs.forEach(r => Object.entries(r[key] || {}).forEach(([k, v]) => { out[k] = out[k] || { ok: 0, n: 0 }; out[k].ok += v.ok; out[k].n += v.n; }));
+  return out;
+}
+const levelBadge = p => p == null ? h('span', { class: 'muted' }, '—')
+  : h('span', { class: 'badge ' + (p >= 80 ? 'badge--active' : p >= 60 ? 'badge--mid' : 'badge--suspended') }, p >= 80 ? 'متقن' : p >= 60 ? 'متوسط' : 'يحتاج تحسين');
+const pctB = p => h('b', { class: p == null ? '' : p >= 80 ? 'ok' : p >= 60 ? 'mid' : 'err' }, pctText(p));
+
+// المعايير التي يحتاج فيها طالب إلى دعم (أقل من ٦٠٪ مع سؤالين على الأقل)
+function weakDomains(rs, subject) {
+  const dom = tally(rs.filter(r => r.subject === subject), 'byDomain');
+  return Object.entries(dom).filter(([, v]) => v.n >= 2 && v.ok / v.n < 0.6).map(([d, v]) => ({ d, p: rate(v) })).sort((a, b) => a.p - b.p);
+}
+
+// لوحة «المهارات التي تحتاج إلى تحسين»: الإتقان في كل معيار ومستوى معرفي، والطلاب الذين يحتاجون دعماً
+function skillsPanel(results, students, { title = 'المهارات التي تحتاج إلى تحسين', onRemedial, onReport } = {}) {
+  const subjects = Object.keys(SUBJECTS).filter(s => results.some(r => r.subject === s));
+  if (!subjects.length) return panel(title, null, h('p', { class: 'empty' }, 'يظهر التحليل بعد تصحيح أول اختبار.'));
+  const opt = (v, t) => h('option', { value: String(v) }, t);
+  const subj = h('select', { 'aria-label': 'المادة' }, subjects.map(s => opt(s, SUBJECTS[s])));
+  const grade = h('select', { 'aria-label': 'الصف' });
+  const body = h('div');
+  const byId = Object.fromEntries(students.map(s => [s.id, s]));
+  const fillGrade = () => {
+    const gs = [...new Set(results.filter(r => r.subject === subj.value).map(gradeOfResult))].filter(g => GRADES[g]).sort((a, b) => a - b);
+    grade.replaceChildren(...gs.map(g => opt(g, 'الصف ' + GRADES[g])));
+  };
+  const draw = () => {
+    const s = subj.value, g = Number(grade.value);
+    const rs = results.filter(r => r.subject === s && gradeOfResult(r) === g);
+    const dom = tally(rs, 'byDomain'), lev = tally(rs, 'byLevel');
+    // إتقان كل طالب في كل معيار
+    const per = {};
+    rs.forEach(r => {
+      const st = per[r.uid] = per[r.uid] || { uid: r.uid, name: (byId[r.uid] && byId[r.uid].name) || r.studentName || '—', rs: [] };
+      st.rs.push(r);
+    });
+    const stuList = Object.values(per).map(st => ({ ...st, avg: avg(st.rs), weak: weakDomains(st.rs, s) }));
+    const order = Object.keys((BANK[s] && BANK[s].domains) || dom).filter(d => dom[d]);
+    const weakIn = d => stuList.filter(st => st.weak.some(w => w.d === d));
+    const rows = order.map(d => ({ d, p: rate(dom[d]), v: dom[d], weak: weakIn(d), rated: stuList.filter(st => tally(st.rs, 'byDomain')[d]).length }));
+    const priorities = rows.filter(r => r.p < 60).sort((a, b) => a.p - b.p).slice(0, 3);
+    body.replaceChildren(
+      h('p', { class: 'muted' }, fmt(`مبني على ${rs.length} نتيجة لـ ${stuList.length} من الطلاب. المعيار المتقن ٨٠٪ فأكثر، ويحتاج تحسيناً إذا قلّ عن ٦٠٪.`)),
+      priorities.length ? h('div', { class: 'notice notice--warn' },
+        h('b', null, 'أولويات التحسين:'),
+        h('ol', null, priorities.map(r => h('li', null, `${domainName(s, r.d)}: `, pctB(r.p), fmt(` — ${r.weak.length} من الطلاب دون ٦٠٪`)))))
+        : h('div', { class: 'notice notice--ok' }, h('b', null, 'لا توجد معايير دون ٦٠٪ في هذا الصف.'), h('p', null, 'تابع المعايير المتوسطة لرفعها إلى مستوى الإتقان.')),
+      table([
+        ['المعيار', r => domainName(s, r.d)],
+        ['الإتقان', r => pctB(r.p)],
+        ['الإجابات الصحيحة', r => fmt(`${r.v.ok} من ${r.v.n}`)],
+        ['طلاب دون ٦٠٪', r => fmt(`${r.weak.length} من ${r.rated}`)],
+        ['المستوى', r => levelBadge(r.p)],
+        ['', r => onRemedial && r.p < 80 ? h('button', { type: 'button', class: 'btn btn--xs btn--primary', onclick: () => onRemedial({ subject: s, grade: g, domain: r.d, studentIds: r.weak.map(x => x.uid) }) }, '🎯 اختبار علاجي') : '']
+      ], rows),
+      h('h3', null, 'حسب المستوى المعرفي'),
+      bars(Object.keys(LEVELS).filter(k => lev[k]).map(k => [LEVELS[k], lev[k].ok, lev[k].n])),
+      h('h3', null, 'طلاب يحتاجون إلى دعم'),
+      table([
+        ['الطالب', st => st.name],
+        ['المتوسط', st => pctB(st.avg)],
+        ['المعايير التي تحتاج تحسيناً', st => st.weak.length ? st.weak.map(w => `${domainName(s, w.d)} ${pctText(w.p)}`).join('، ') : '—'],
+        ['', st => onReport && byId[st.uid] ? h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: () => onReport(byId[st.uid]) }, '📄 التقرير') : '']
+      ], stuList.filter(st => st.weak.length || st.avg < 60).sort((a, b) => b.weak.length - a.weak.length || a.avg - b.avg), 'لا يوجد طلاب دون ٦٠٪ في أي معيار. أحسنتم!'));
+  };
+  subj.addEventListener('change', () => { fillGrade(); draw(); });
+  grade.addEventListener('change', draw);
+  fillGrade(); draw();
+  return panel(title, h('div', { class: 'panel__actions' }, subj, grade), body);
+}
+
+// متابعة المعلمين: طلابهم واختباراتهم ونسبة التصحيح ومتوسط طلابهم وأضعف معيار
+function teachersPanel(teachers, students, tests, results) {
+  const rows = teachers.map(t => {
+    const ts = tests.filter(x => x.ownerId === t.id);
+    const ids = new Set(ts.map(x => x.id));
+    const rs = results.filter(r => r.testId && ids.has(r.testId));
+    const assigned = ts.reduce((n, x) => n + x.studentIds.length, 0);
+    const dom = {};
+    rs.forEach(r => Object.entries(r.byDomain || {}).forEach(([d, v]) => { const k = r.subject + '|' + d; dom[k] = dom[k] || { ok: 0, n: 0 }; dom[k].ok += v.ok; dom[k].n += v.n; }));
+    const weakest = Object.entries(dom).filter(([, v]) => v.n >= 3).sort((a, b) => a[1].ok / a[1].n - b[1].ok / b[1].n)[0];
+    const dates = [...ts, ...rs].map(x => toDate(x.createdAt)).filter(Boolean);
+    return { t, students: students.filter(s => s.teacherId === t.id).length, tests: ts.length, done: rs.length, assigned, avg: avg(rs),
+      weakest: weakest ? { label: domainName(weakest[0].split('|')[0], weakest[0].split('|')[1]), p: rate(weakest[1]) } : null,
+      last: dates.length ? new Date(Math.max(...dates)) : null };
+  });
+  return panel('متابعة المعلمين', null,
+    h('p', { class: 'muted' }, 'نشاط كل معلم: الطلاب الذين أضافهم، والاختبارات التي أنشأها، ونسبة ما صُحّح منها، ومتوسط طلابه، وأضعف معيار لديهم.'),
+    table([
+      ['المعلم', r => r.t.name], ['المادة', r => SUBJECTS[r.t.subject] || '—'], ['طلابه', r => fmt(r.students)],
+      ['الاختبارات', r => fmt(r.tests)],
+      ['المصحَّح', r => r.assigned ? h('span', null, fmt(`${r.done} من ${r.assigned}`), ' ', pctB(Math.round(r.done / r.assigned * 100))) : '—'],
+      ['متوسط الطلاب', r => pctB(r.avg)],
+      ['أضعف معيار', r => r.weakest ? h('span', null, r.weakest.label + ' ', pctB(r.weakest.p)) : '—'],
+      ['آخر نشاط', r => r.last ? dateText(r.last) : h('span', { class: 'badge badge--pending' }, 'لا نشاط')]
+    ], rows, 'لا يوجد معلمون بعد.'));
+}
+
+// كل اختبارات المدرسة (للمتابعة): من أنشأها، ونسبة التصحيح، والمتوسط، ورابط التحليل
+function schoolTestsPanel(tests, results, me) {
+  const rows = tests.filter(t => t.ownerId !== me.uid);
+  return panel('اختبارات المعلمين', null, table([
+    ['الاختبار', t => h('b', null, t.title)], ['المعلم', t => t.ownerName || '—'],
+    ['المادة والصف', t => `${SUBJECTS[t.subject] || ''} · ${GRADES[t.grade] || ''}`],
+    ['المصحَّح', t => fmt(`${results.filter(r => r.testId === t.id).length} من ${t.studentIds.length}`)],
+    ['المتوسط', t => pctB(avg(results.filter(r => r.testId === t.id)))],
+    ['التاريخ', t => dateText(t.createdAt)],
+    ['', t => h('a', { class: 'btn btn--xs btn--ghost', href: `exam-grade.html?id=${encodeURIComponent(t.id)}` }, '📊 النتائج والتحليل')]
+  ], rows.sort(byDateDesc), 'لم ينشئ المعلمون اختبارات بعد.'));
 }
 
 async function teacherView(me) {
@@ -351,6 +494,11 @@ async function teacherView(me) {
       statCards([['🎒', 'طلابي', mine.length], ['🏫', 'طلاب المدرسة', students.length], ['🗂', 'اختباراتي', tests ? tests.length : 0],
         ['📊', 'متوسط طلابي', pctText(avg(myResults))]]),
       tp ? tp.node : null,
+      skillsPanel(results.filter(r => r.teacherId === me.uid || mine.some(s => s.id === r.uid)), students, {
+        title: 'المهارات التي يحتاج طلابي إلى تحسينها',
+        onRemedial: tp ? tp.prefill : null,
+        onReport: s => reportDialog(s, results.filter(r => r.uid === s.id), tests || [], me.schoolName)
+      }),
       addPanel,
       creds && creds.length ? credsPanel(creds, me.schoolName, 'كلمات المرور الأولية لطلابك. تختفي كلمة المرور من هنا عندما يغيّرها الطالب.') : null,
       panel('الطلاب وتقاريرهم', null, table([
@@ -475,11 +623,16 @@ function addAccountsPanel(ctx, { allowTeachers = true } = {}, onCreated) {
 }
 
 async function schoolView(me) {
-  const [members, results] = await Promise.all([
+  const [members, results, tests] = await Promise.all([
     list(F.query(col('users'), F.where('schoolId', '==', me.uid))),
-    list(F.query(col('results'), F.where('schoolId', '==', me.uid)))
+    list(F.query(col('results'), F.where('schoolId', '==', me.uid))),
+    list(F.query(col('tests'), F.where('schoolId', '==', me.uid))).catch(e => { console.warn('tests unavailable', e); return null; })
   ]);
   results.sort(byDateDesc);
+  if (tests) tests.sort(byDateDesc);
+  const ownTests = tests ? tests.filter(t => t.ownerId === me.uid) : null;
+  let tp = null;
+  const liveStudents = [];
   // Saved credentials need the updated security rules; without them the rest still works.
   let creds = null;
   try { creds = (await list(F.query(col('credentials'), F.where('schoolId', '==', me.uid)))).sort(byDateDesc); }
@@ -496,6 +649,10 @@ async function schoolView(me) {
     const teachers = members.filter(m => m.role === 'teacher');
     const students = members.filter(m => m.role === 'student');
     const pending = members.filter(m => m.status === 'pending');
+    const report = s => reportDialog(s, results.filter(r => r.uid === s.id), tests || [], me.schoolName);
+    liveStudents.splice(0, liveStudents.length, ...students);
+    if (ownTests && !tp) tp = testsPanel(me, liveStudents, ownTests, results, () => render(), { title: 'اختبارات المدرسة: إنشاء وطباعة وتصحيح آلي', teachers: teachers.filter(t => t.status === 'active') });
+    if (tp) tp.refreshList();
     const credPanel = creds ? panel(fmt(`بيانات الدخول (${creds.length})`),
       creds.length ? h('div', { class: 'panel__actions' },
         h('button', { type: 'button', class: 'btn btn--xs btn--primary', onclick: () => printCards(creds, me.schoolName) }, 'طباعة بطاقات الدخول'),
@@ -512,12 +669,16 @@ async function schoolView(me) {
     show(
       h('div', { class: 'dash__head' },
         h('div', null, h('h1', null, me.schoolName), h('p', { class: 'muted' }, `${me.city || ''} · ${me.stage || ''} · المسؤول: ${me.name}`))),
-      statCards([['👩‍🏫', 'المعلمون', teachers.length], ['🎒', 'الطلاب', students.length], ['📝', 'الاختبارات', results.length],
-        ['📊', 'متوسط النتائج', pctText(avg(results))], ['⏳', 'طلبات معلّقة', pending.length]]),
+      statCards([['👩‍🏫', 'المعلمون', teachers.length], ['🎒', 'الطلاب', students.length], ['🗂', 'الاختبارات المنشأة', tests ? tests.length : 0],
+        ['📝', 'النتائج المصحّحة', results.length], ['📊', 'متوسط النتائج', pctText(avg(results))], ['⏳', 'طلبات معلّقة', pending.length]]),
       pending.length ? panel('طلبات الانضمام المعلّقة', null, table([
         ['الاسم', m => m.name], ['النوع', m => ROLES[m.role]], ['المادة', m => SUBJECTS[m.subject] || '—'],
         ['البريد', m => h('span', { dir: 'ltr' }, m.email)], ['التاريخ', m => dateText(m.createdAt)], ['الإجراء', m => statusActions(m, render)]
       ], pending)) : null,
+      tp ? tp.node : rulesNotice('إنشاء اختبارات المدرسة وتصحيحها'),
+      skillsPanel(results, students, { title: 'المهارات التي تحتاج إلى تحسين في المدرسة', onRemedial: tp ? tp.prefill : null, onReport: report }),
+      tests ? teachersPanel(teachers, students, tests, results) : null,
+      tests ? schoolTestsPanel(tests, results, me) : null,
       addPanel,
       credPanel,
       panel('أداء المدرسة حسب المعايير', null, subjectReport(results)),
@@ -528,7 +689,7 @@ async function schoolView(me) {
       panel('الطلاب', null, table([
         ['الاسم', s => s.name], ['الصف', s => gradeText(s.grade)], ['اسم المستخدم / البريد', s => h('span', { dir: 'ltr' }, userId(s))],
         ['الاختبارات', s => fmt(s.tests)], ['المتوسط', s => pctText(s.avg)],
-        ['الحالة', s => badge(s.status)], ['الإجراء', s => statusActions(s, render)]
+        ['الحالة', s => badge(s.status)], ['الإجراء', s => h('div', { class: 'row-actions' }, h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: () => report(s) }, '📄 التقرير'), statusActions(s, render))]
       ], studentRows(students, results), 'لا يوجد طلاب بعد.')),
       panel('أحدث النتائج', h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: () => resultsCSV(results) }, 'تصدير CSV'),
         resultsTable(results.slice(0, 100))));
