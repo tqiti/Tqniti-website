@@ -77,6 +77,8 @@ export const PLANS = {
 };
 export const PAID_PLANS = ['teacher', 'school', 'premium', 'enterprise'];
 export const TRIAL_DAYS = 7;
+// رقم التواصل للاشتراكات (واتساب)
+export const WHATSAPP = 'https://wa.me/message/IODZFFM4UOT7K1';
 
 // حالة اشتراك المدرسة. المدرسة التي لم تُحدَّد لها باقة بعد تبقى تعمل دون قيود.
 export function planState(school) {

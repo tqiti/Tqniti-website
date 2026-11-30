@@ -1,5 +1,5 @@
 // الصفحة الرئيسية: تحديث أزرار الدخول، وحفظ نتائج الطالب المسجّل
-import { configured, onUser, db, F } from './fb.js?v=202611301952';
+import { configured, onUser, db, F } from './fb.js?v=202611302003';
 
 if (configured) {
   onUser(user => {

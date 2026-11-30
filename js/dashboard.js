@@ -1,8 +1,8 @@
 // لوحة التحكم: واجهة مختلفة لكل دور (طالب، معلم، مدرسة، مدير النظام)
-import { configured, db, F, onUser, logout, errorText, createAccount, changePassword, USER_DOMAIN, usernameOf } from './fb.js?v=202611301952';
-import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, planState, LINK_DAYS, newLinkCode, linkChild } from './ui.js?v=202611301952';
-import { pickQuestions, availableCount } from './exam-common.js?v=202611301952';
-import { readNoorFile, nameKey } from './noor.js?v=202611301952';
+import { configured, db, F, onUser, logout, errorText, createAccount, changePassword, USER_DOMAIN, usernameOf } from './fb.js?v=202611302003';
+import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, WHATSAPP, planState, LINK_DAYS, newLinkCode, linkChild } from './ui.js?v=202611302003';
+import { pickQuestions, availableCount } from './exam-common.js?v=202611302003';
+import { readNoorFile, nameKey } from './noor.js?v=202611302003';
 
 const BANK = window.NAFES_BANK || {};
 const dN = n => countAr(n, ['يوم', 'يومان', 'أيام', 'يوماً']);
@@ -58,7 +58,7 @@ function subscriptionPanel(school, studentsCount, onChange) {
     try {
       await F.updateDoc(F.doc(db, 'schools', school.id), { requestedPlan: pick.value });
       school.requestedPlan = pick.value;
-      msg.textContent = `✔ أُرسل طلب «${PLANS[pick.value].name}». ستتواصل معك إدارة المنصة لإتمام الدفع والتفعيل.`; msg.className = 'form__msg ok';
+      msg.textContent = `✔ أُرسل طلب «${PLANS[pick.value].name}». لإتمام الدفع والتفعيل تواصل معنا عبر واتساب.`; msg.className = 'form__msg ok';
       if (onChange) setTimeout(onChange, 1500);
     } catch (e) { console.error(e); msg.textContent = errorText(e); msg.className = 'form__msg err'; ask.disabled = false; }
   });
@@ -75,7 +75,9 @@ function subscriptionPanel(school, studentsCount, onChange) {
     ps.set && !ps.active ? h('div', { class: 'notice notice--warn' }, h('b', null, 'انتهى الاشتراك.'), h('p', null, 'النتائج والتقارير متاحة، لكن إنشاء الاختبارات والحسابات متوقف حتى التجديد.')) : null,
     ps.requested ? h('p', { class: 'muted' }, `طلبك الحالي: ${(PLANS[ps.requested] || {}).name || ps.requested} — بانتظار التفعيل من إدارة المنصة.`) : null,
     h('div', { class: 'add-form__actions' }, h('label', { class: 'stu-filter' }, ps.set && ps.plan !== 'trial' ? 'تجديد أو ترقية:' : 'اطلب باقة:', pick), ask, msg),
-    h('p', { class: 'hint' }, h('a', { href: 'index.html#plans' }, 'قارن بين الباقات'), ' · يُفعَّل الاشتراك من إدارة المنصة بعد الدفع.'));
+    h('div', { class: 'wa-line' },
+      h('a', { class: 'btn btn--xs btn--wa', href: WHATSAPP, target: '_blank', rel: 'noopener' }, '💬 للدفع والتفعيل: تواصل عبر واتساب'),
+      h('span', { class: 'hint' }, h('a', { href: 'index.html#plans' }, 'قارن بين الباقات'), ' · يُفعَّل الاشتراك بعد إتمام الدفع.')));
 }
 
 // ---------- UI building blocks ----------
