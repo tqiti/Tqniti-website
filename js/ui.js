@@ -70,13 +70,13 @@ export function notConfiguredBox() {
 // limit: الحد الأعلى لطلاب المدرسة (Infinity = بلا حد). تُفعَّل الباقة يدوياً من لوحة الإدارة بعد الدفع.
 export const PLANS = {
   trial: { name: 'التجربة المجانية', limit: 300 },
-  teacher: { name: 'باقة المعلم', price: '١٩٩ ريالاً سنوياً', limit: 60 },
-  school: { name: 'باقة المدرسة', price: '٢٥٠٠ ريال سنوياً', limit: 300 },
-  premium: { name: 'المدرسة المتميزة', price: '٦ ريالات للطالب سنوياً (الحد الأدنى ٤٠٠٠ ريال)', limit: Infinity },
+  teacher: { name: 'باقة المعلم', price: '٩٩ ريالاً سنوياً', limit: 60 },
+  school: { name: 'باقة المدرسة', price: '١٢٠٠ ريال سنوياً', limit: 300 },
+  premium: { name: 'المدرسة المتميزة', price: '٤ ريالات للطالب سنوياً (الحد الأدنى ٢٠٠٠ ريال)', limit: Infinity },
   enterprise: { name: 'باقة المؤسسات', price: 'حسب العدد', limit: Infinity }
 };
 export const PAID_PLANS = ['teacher', 'school', 'premium', 'enterprise'];
-export const TRIAL_DAYS = 30;
+export const TRIAL_DAYS = 7;
 
 // حالة اشتراك المدرسة. المدرسة التي لم تُحدَّد لها باقة بعد تبقى تعمل دون قيود.
 export function planState(school) {
