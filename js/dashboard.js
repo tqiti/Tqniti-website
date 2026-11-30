@@ -965,6 +965,12 @@ async function adminView(me) {
     return sel;
   }
 
+  const daysBadge = ps => !ps.set ? h('span', { class: 'muted' }, '—')
+    : !ps.active ? h('span', { class: 'badge badge--suspended' }, 'منتهية')
+    : h('span', { class: 'badge ' + (ps.days <= 7 ? 'badge--suspended' : ps.days <= 30 ? 'badge--mid' : 'badge--active') }, `متبقٍ ${dN(ps.days)}`);
+  const planCell = s => { const ps = planState(s); return !ps.set ? h('span', { class: 'muted' }, 'غير محددة')
+    : h('span', null, ps.name, h('br'), h('small', { class: 'muted' }, ps.until ? `حتى ${dateText(ps.until)}` : ''), h('br'), daysBadge(ps)); };
+
   // تفعيل أو تجديد باقة مدرسة: من اليوم، أو من تاريخ انتهاء الباقة الحالية إن كانت سارية
   function planControls(s) {
     const doc = schools[s.id];
@@ -995,6 +1001,8 @@ async function adminView(me) {
   const VIEWS = {
     overview() {
       const by = r => users.filter(u => u.role === r);
+      const subs = schoolDocs.map(s => ({ s, ps: planState(s) })).filter(x => x.ps.set).sort((a, b) => (a.ps.until || 0) - (b.ps.until || 0));
+      const soon = subs.filter(x => x.ps.active && x.ps.days != null && x.ps.days <= 7).length, ended = subs.filter(x => !x.ps.active).length;
       const perSchool = schoolDocs.map(s => {
         const rs = results.filter(r => r.schoolId === s.id);
         return { ...s, students: users.filter(u => u.schoolId === s.id && u.role === 'student').length,
@@ -1003,6 +1011,14 @@ async function adminView(me) {
       return [
         statCards([['🎒', 'الطلاب', by('student').length], ['👩‍🏫', 'المعلمون', by('teacher').length], ['🏫', 'المدارس', by('school').length],
           ['📝', 'الاختبارات', results.length], ['📊', 'متوسط النتائج', pctText(avg(results))], ['⏳', 'طلبات معلّقة', users.filter(u => u.status === 'pending').length]]),
+        panel('💎 الاشتراكات', h('a', { class: 'btn btn--xs btn--ghost', href: '#schools', onclick: () => { tab = 'schools'; renderTab(); } }, 'إدارة الباقات'),
+          statCards([['✅', 'اشتراكات سارية', subs.length - ended], ['⏰', 'تنتهي خلال ٧ أيام', soon], ['⛔', 'منتهية', ended]]),
+          h('p', { class: 'muted' }, 'مرتبة من الأقرب انتهاءً. لتجديد اشتراك افتح تبويب «المدارس» واختر الباقة والمدة ثم «تفعيل».'),
+          table([
+            ['المدرسة', x => x.s.name], ['المسؤول', x => (usersById[x.s.id] && usersById[x.s.id].name) || '—'],
+            ['الجوال', x => h('span', { dir: 'ltr' }, (usersById[x.s.id] && usersById[x.s.id].phone) || '—')],
+            ['الباقة', x => x.ps.name], ['تاريخ الانتهاء', x => x.ps.until ? dateText(x.ps.until) : '—'], ['المتبقي', x => daysBadge(x.ps)]
+          ], subs, 'لم تُفعَّل أي باقة بعد. الباقة تبدأ تلقائياً بالتجربة المجانية عند قبول المدرسة.')),
         panel('الأداء العام حسب المعايير', null, subjectReport(results)),
         panel('ترتيب المدارس', null, table([
           ['المدرسة', s => s.name], ['المدينة', s => s.city || '—'], ['المعلمون', s => fmt(s.teachers)], ['الطلاب', s => fmt(s.students)],
@@ -1059,7 +1075,7 @@ async function adminView(me) {
         ['المدرسة', s => s.name], ['المدينة', s => s.city || '—'],
         ['المسؤول', s => s.user ? s.user.name : '—'], ['المعلمون', s => fmt(s.teachers)], ['الطلاب', s => fmt(s.students)],
         ['الاختبارات', s => fmt(s.rs.length)], ['الحالة', s => badge(s.status)],
-        ['الباقة', s => { const ps = planState(s); return !ps.set ? h('span', { class: 'muted' }, 'غير محددة') : h('span', null, ps.name, h('br'), h('small', { class: ps.active ? 'muted' : 'err' }, ps.active ? `حتى ${dateText(ps.until)}` : 'منتهية')); }],
+        ['الباقة', s => planCell(s)],
         ['تفعيل الباقة', s => planControls(s)],
         ['الإجراء', s => s.user ? statusActions(s.user, rerender, me) : '—']
       ], rows, 'لا توجد مدارس مسجّلة بعد.'))];
