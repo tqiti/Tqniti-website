@@ -9,9 +9,11 @@ const id = new URLSearchParams(location.search).get('id') || '';
 const note = (icon, title, text) => h('div', { class: 'notice notice--center' }, h('div', { class: 'notice__icon' }, icon), h('h2', null, title), h('p', null, text),
   h('a', { class: 'btn btn--primary', href: 'dashboard.html' }, 'العودة إلى لوحة التحكم'));
 
-async function loadStudents(test) {
-  const snap = await F.getDocs(F.query(F.collection(db, 'users'), F.where('schoolId', '==', test.schoolId), F.where('role', '==', 'student')));
-  const byId = Object.fromEntries(snap.docs.map(d => [d.id, { id: d.id, ...d.data() }]));
+async function loadStudents(test, me) {
+  const docs = me.role === 'teacher'
+    ? (await Promise.all(test.studentIds.map(sid => F.getDoc(F.doc(db, 'users', sid)).catch(() => null)))).filter(d => d && d.exists())
+    : (await F.getDocs(F.query(F.collection(db, 'users'), F.where('schoolId', '==', test.schoolId), F.where('role', '==', 'student')))).docs;
+  const byId = Object.fromEntries(docs.map(d => [d.id, { id: d.id, ...d.data() }]));
   return test.studentIds.map(sid => byId[sid]).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name, 'ar'));
 }
 
@@ -126,7 +128,7 @@ else onUser(async me => {
     const snap = await F.getDoc(F.doc(db, 'tests', id));
     if (!snap.exists()) return show(note('🔍', 'الاختبار غير موجود', 'ربما حُذف.'));
     const test = { id, ...snap.data() };
-    render(test, await loadStudents(test), me.schoolName || '');
+    render(test, await loadStudents(test, me), me.schoolName || '');
   } catch (e) {
     console.error(e);
     show(note('⚠️', 'تعذّر فتح الاختبار', errorText(e)));

@@ -12,10 +12,16 @@ const note = (icon, title, text) => h('div', { class: 'notice notice--center' },
 const pctText = p => p == null ? '—' : fmt(p + '%');
 const avg = rs => rs.length ? Math.round(rs.reduce((s, r) => s + r.pct, 0) / rs.length) : null;
 
-async function load(test) {
+async function load(test, me) {
+  // المعلم يقرأ طلاب اختباره واحداً واحداً ونتائج اختباره فقط؛ المدرسة والمدير يقرآن من المدرسة كلها
+  const teacher = me.role === 'teacher';
   const [us, rs] = await Promise.all([
-    F.getDocs(F.query(F.collection(db, 'users'), F.where('schoolId', '==', test.schoolId), F.where('role', '==', 'student'))),
-    F.getDocs(F.query(F.collection(db, 'results'), F.where('schoolId', '==', test.schoolId), F.where('testId', '==', id)))
+    teacher
+      ? Promise.all(test.studentIds.map(sid => F.getDoc(F.doc(db, 'users', sid)).catch(() => null))).then(ds => ({ docs: ds.filter(d => d && d.exists()) }))
+      : F.getDocs(F.query(F.collection(db, 'users'), F.where('schoolId', '==', test.schoolId), F.where('role', '==', 'student'))),
+    teacher
+      ? F.getDocs(F.query(F.collection(db, 'results'), F.where('teacherId', '==', me.uid), F.where('testId', '==', id)))
+      : F.getDocs(F.query(F.collection(db, 'results'), F.where('schoolId', '==', test.schoolId), F.where('testId', '==', id)))
   ]);
   const byId = Object.fromEntries(us.docs.map(d => [d.id, { id: d.id, ...d.data() }]));
   const students = test.studentIds.map(s => byId[s]).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name, 'ar'));
@@ -261,7 +267,7 @@ else onUser(async me => {
     const owner = test.ownerId === me.uid;
     const supervisor = me.role === 'admin' || (me.role === 'school' && test.schoolId === me.uid);
     if (!owner && !supervisor) return show(note('🔒', 'ليس اختبارك', 'يصحّح الاختبار من أنشأه.'));
-    const { students, results } = await load(test);
+    const { students, results } = await load(test, me);
     render(test, me, students, results, owner);
   } catch (e) {
     console.error(e);

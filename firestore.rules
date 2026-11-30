@@ -23,6 +23,9 @@ service cloud.firestore {
     }
     // ولي الأمر مرتبط بابنه عبر مستند parentLinks/{ولي الأمر}_{الطالب}
     function parentOf(sid) { return isRole('parent') && exists(/databases/$(database)/documents/parentLinks/$(request.auth.uid + '_' + sid)); }
+    // المعلم يرى طلابه فقط: من ربطتهم المدرسة به (teacherIds) أو من أنشأ حساباتهم بنفسه (teacherId)
+    function teachesDoc(d) { return request.auth.uid in d.get('teacherIds', []) || d.get('teacherId', '') == request.auth.uid; }
+    function teaches(sid) { return isRole('teacher') && teachesDoc(get(/databases/$(database)/documents/users/$(sid)).data); }
     function planKeys() { return ['trial', 'teacher', 'school', 'premium', 'enterprise']; }
 
     // ---------- المستخدمون ----------
@@ -31,7 +34,7 @@ service cloud.firestore {
         request.auth.uid == uid
         || isAdmin()
         || (isRole('school') && resource.data.schoolId == request.auth.uid)
-        || (isRole('teacher') && me().schoolId != '' && resource.data.schoolId == me().schoolId && resource.data.role == 'student')
+        || (isRole('teacher') && resource.data.role == 'student' && teachesDoc(resource.data))
         || parentOf(uid)
       );
 
@@ -56,7 +59,8 @@ service cloud.firestore {
 
       // المدرسة المفعّلة تنشئ حسابات مفعّلة لطلابها ومعلميها (اسم مستخدم على النطاق المحجوز)
       allow create: if isRole('school') && planOk(request.auth.uid)
-        && request.resource.data.keys().hasOnly(['name', 'email', 'phone', 'role', 'status', 'schoolId', 'schoolName', 'grade', 'subject', 'city', 'stage', 'username', 'createdBy', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['name', 'email', 'phone', 'role', 'status', 'schoolId', 'schoolName', 'grade', 'subject', 'city', 'stage', 'username', 'createdBy', 'teacherIds', 'createdAt'])
+        && request.resource.data.get('teacherIds', []).size() <= 20
         && request.resource.data.schoolId == request.auth.uid
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.status == 'active'
@@ -71,7 +75,8 @@ service cloud.firestore {
 
       // المعلم المفعّل ينشئ حسابات طلاب مفعّلة في مدرسته، مرتبطة به
       allow create: if isRole('teacher') && me().schoolId != '' && planOk(me().schoolId)
-        && request.resource.data.keys().hasOnly(['name', 'email', 'phone', 'role', 'status', 'schoolId', 'schoolName', 'grade', 'subject', 'city', 'stage', 'username', 'createdBy', 'teacherId', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['name', 'email', 'phone', 'role', 'status', 'schoolId', 'schoolName', 'grade', 'subject', 'city', 'stage', 'username', 'createdBy', 'teacherId', 'teacherIds', 'createdAt'])
+        && request.resource.data.get('teacherIds', [request.auth.uid]) == [request.auth.uid]
         && request.resource.data.role == 'student'
         && request.resource.data.status == 'active'
         && request.resource.data.schoolId == me().schoolId
@@ -86,10 +91,12 @@ service cloud.firestore {
       allow update: if
         // المدير: تغيير الدور والحالة لأي مستخدم
         (isAdmin() && changedOnly(['role', 'status']) && request.resource.data.role in ['student', 'teacher', 'school', 'admin'])
-        // المدرسة: قبول أو إيقاف معلميها وطلابها فقط
+        // المدرسة: قبول أو إيقاف معلميها وطلابها، وربط كل طالب بمعلميه
         || (isRole('school') && resource.data.schoolId == request.auth.uid
             && resource.data.role in ['teacher', 'student']
-            && changedOnly(['status']) && request.resource.data.status in ['active', 'suspended'])
+            && changedOnly(['status', 'teacherIds']) && request.resource.data.status in ['active', 'suspended']
+            && (resource.data.role == 'student' || !('teacherIds' in request.resource.data))
+            && request.resource.data.get('teacherIds', []) is list && request.resource.data.get('teacherIds', []).size() <= 20)
         // المستخدم: تعديل بياناته الشخصية فقط
         || (signedIn() && request.auth.uid == uid && changedOnly(['name', 'phone']));
 
@@ -184,7 +191,7 @@ service cloud.firestore {
         resource.data.uid == request.auth.uid
         || isAdmin()
         || (isRole('school') && resource.data.schoolId == request.auth.uid)
-        || (isRole('teacher') && me().schoolId != '' && resource.data.schoolId == me().schoolId)
+        || (isRole('teacher') && (resource.data.get('teacherId', '') == request.auth.uid || teaches(resource.data.uid)))
         || parentOf(resource.data.uid)
       );
       // الطالب: تدريب ذاتي، أو حل اختبار مخصص له مرة واحدة (معرّف النتيجة = الاختبار_الطالب)

@@ -20,6 +20,8 @@ const pctText = p => p == null ? '—' : fmt(p + '%');
 const durText = s => s == null ? '—' : fmt(`${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
 const domainName = (subj, d) => (BANK[subj] && BANK[subj].domains[d] && BANK[subj].domains[d].name) || d;
 const gradeText = g => GRADES[g] || '—';
+// هل يدرّس المعلم هذا الطالب؟ (ربط من المدرسة، أو أنشأ حسابه بنفسه)
+const taughtBy = (st, tid) => (st.teacherIds || []).includes(tid) || st.teacherId === tid;
 
 async function setStatus(user, status) {
   const batch = F.writeBatch(db);
@@ -214,6 +216,56 @@ async function studentView(me) {
     panel('مستواك في كل معيار', null, subjectReport(results)),
     panel('سجل الاختبارات', null, resultsTable(results, { showStudent: false })),
     await parentLinkPanel(me));
+}
+
+// ---------- ربط المعلم بطلابه (للمدرسة) ----------
+function linkStudentsDialog(teacher, students, onDone) {
+  const active = students.filter(st => st.status === 'active').sort((a, b) => (a.grade - b.grade) || a.name.localeCompare(b.name, 'ar'));
+  const msg = h('p', { class: 'form__msg', role: 'status', 'aria-live': 'polite' });
+  const search = h('input', { type: 'search', placeholder: 'بحث بالاسم' });
+  const groups = Object.keys(GRADES).map(Number).filter(g => active.some(st => st.grade === g)).map(g => {
+    const boxes = active.filter(st => st.grade === g).map(st => h('label', { 'data-name': st.name },
+      h('input', { type: 'checkbox', 'data-uid': st.id, checked: taughtBy(st, teacher.id), disabled: st.teacherId === teacher.id }), st.name,
+      st.teacherId === teacher.id ? h('small', { class: 'muted' }, ' (أنشأ حسابه)') : null));
+    const all = h('input', { type: 'checkbox' });
+    all.addEventListener('change', () => boxes.forEach(b => { const c = b.querySelector('input'); if (!c.disabled && !b.hidden) c.checked = all.checked; }));
+    return h('fieldset', { class: 'link-grade' }, h('legend', null, h('label', null, all, ` ${GRADES[g]} — تحديد الكل`)), h('div', { class: 'stu-pick' }, ...boxes));
+  });
+  search.addEventListener('input', () => {
+    const q = search.value.trim();
+    groups.forEach(gr => gr.querySelectorAll('label[data-name]').forEach(l => { l.hidden = q && !l.dataset.name.includes(q); }));
+  });
+  const save = h('button', { type: 'button', class: 'btn btn--primary' }, 'حفظ الربط');
+  const dlg = h('dialog', { class: 'dlg dlg--wide' },
+    h('h2', null, `🔗 طلاب ${teacher.name}`),
+    h('p', { class: 'muted' }, `${SUBJECTS[teacher.subject] || ''} — حدّد الطلاب الذين يدرّسهم هذا المعلم. سيرى نتائجهم وتقاريرهم فقط، ويختار منهم عند إنشاء الاختبارات.`),
+    active.length ? search : null,
+    ...(groups.length ? groups : [h('p', { class: 'empty' }, 'لا يوجد طلاب مفعّلون في المدرسة بعد.')]),
+    h('div', { class: 'add-form__actions' }, save, h('button', { type: 'button', class: 'btn btn--ghost', onclick: () => dlg.close() }, 'إغلاق'), msg));
+  save.addEventListener('click', async () => {
+    const want = new Set([...dlg.querySelectorAll('input[data-uid]:checked')].map(c => c.dataset.uid));
+    const changes = active.filter(st => st.teacherId !== teacher.id && (want.has(st.id) !== (st.teacherIds || []).includes(teacher.id)));
+    if (!changes.length) { dlg.close(); return; }
+    save.disabled = true;
+    try {
+      for (let i = 0; i < changes.length; i += 400) {
+        const batch = F.writeBatch(db);
+        changes.slice(i, i + 400).forEach(st => batch.update(F.doc(db, 'users', st.id),
+          { teacherIds: want.has(st.id) ? F.arrayUnion(teacher.id) : F.arrayRemove(teacher.id) }));
+        await batch.commit();
+      }
+      changes.forEach(st => {
+        const ids = new Set(st.teacherIds || []);
+        if (want.has(st.id)) ids.add(teacher.id); else ids.delete(teacher.id);
+        st.teacherIds = [...ids];
+      });
+      msg.textContent = `✔ حُفظ الربط: عدد طلاب ${teacher.name} الآن ${fmt(active.filter(st => taughtBy(st, teacher.id)).length)}.`; msg.className = 'form__msg ok';
+      setTimeout(() => { dlg.close(); onDone(); }, 900);
+    } catch (e) { console.error(e); msg.textContent = errorText(e); msg.className = 'form__msg err'; save.disabled = false; }
+  });
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
 }
 
 // ---------- ولي الأمر ----------
@@ -417,10 +469,10 @@ function testsPanel(me, students, tests, results, onChange, { title: panelTitle 
     const g = Number(grade.value);
     const inGrade = students.filter(x => x.grade === g && x.status === 'active').sort((a, b) => a.name.localeCompare(b.name, 'ar'));
     const owner = teacherPick && teacherPick.value ? teacherPick.value : me.uid;
-    const anyMine = inGrade.some(x => x.teacherId === owner);
+    const anyMine = inGrade.some(x => taughtBy(x, owner));
     box.replaceChildren(...(inGrade.length ? [
       h('label', { class: 'stu-all' }, h('input', { type: 'checkbox', checked: true, onchange: e => box.querySelectorAll('input[data-uid]').forEach(c => { c.checked = e.target.checked; }) }), 'تحديد الكل'),
-      ...inGrade.map(x => h('label', null, h('input', { type: 'checkbox', 'data-uid': x.id, checked: anyMine ? x.teacherId === owner : true }), x.name, !isSchool && x.teacherId === me.uid ? h('small', { class: 'muted' }, ' (طالبي)') : null))
+      ...inGrade.map(x => h('label', null, h('input', { type: 'checkbox', 'data-uid': x.id, checked: anyMine ? taughtBy(x, owner) : true }), x.name))
     ] : [h('p', { class: 'muted' }, 'لا يوجد طلاب مفعّلون في هذا الصف بعد. أضف طلابك أولاً.')]));
   };
   const update = () => {
@@ -595,7 +647,7 @@ function teachersPanel(teachers, students, tests, results) {
     rs.forEach(r => Object.entries(r.byDomain || {}).forEach(([d, v]) => { const k = r.subject + '|' + d; dom[k] = dom[k] || { ok: 0, n: 0 }; dom[k].ok += v.ok; dom[k].n += v.n; }));
     const weakest = Object.entries(dom).filter(([, v]) => v.n >= 3).sort((a, b) => a[1].ok / a[1].n - b[1].ok / b[1].n)[0];
     const dates = [...ts, ...rs].map(x => toDate(x.createdAt)).filter(Boolean);
-    return { t, students: students.filter(s => s.teacherId === t.id).length, tests: ts.length, done: rs.length, assigned, avg: avg(rs),
+    return { t, students: students.filter(s => taughtBy(s, t.id)).length, tests: ts.length, done: rs.length, assigned, avg: avg(rs),
       weakest: weakest ? { label: domainName(weakest[0].split('|')[0], weakest[0].split('|')[1]), p: rate(weakest[1]) } : null,
       last: dates.length ? new Date(Math.max(...dates)) : null };
   });
@@ -626,11 +678,19 @@ function schoolTestsPanel(tests, results, me) {
 
 async function teacherView(me) {
   const sid = me.schoolId;
-  const [students, results, tests] = await Promise.all([
-    list(F.query(col('users'), F.where('schoolId', '==', sid), F.where('role', '==', 'student'))),
-    list(F.query(col('results'), F.where('schoolId', '==', sid))),
+  // طلاب المعلم فقط: من ربطتهم المدرسة به، ومن أنشأ حساباتهم بنفسه
+  const [linked, created, tests] = await Promise.all([
+    list(F.query(col('users'), F.where('role', '==', 'student'), F.where('teacherIds', 'array-contains', me.uid))).catch(e => { console.warn('linked students unavailable', e); return []; }),
+    list(F.query(col('users'), F.where('role', '==', 'student'), F.where('teacherId', '==', me.uid))).catch(e => { console.warn('own students unavailable', e); return []; }),
     list(F.query(col('tests'), F.where('ownerId', '==', me.uid))).catch(e => { console.warn('tests unavailable', e); return null; })
   ]);
+  const students = [...new Map([...linked, ...created].filter(u => u.role === 'student').map(u => [u.id, u])).values()];
+  // نتائج طلابه، ونتائج اختباراته
+  const lists = await Promise.all([
+    list(F.query(col('results'), F.where('teacherId', '==', me.uid))).catch(() => []),
+    ...students.map(st => list(F.query(col('results'), F.where('uid', '==', st.id))).catch(() => []))
+  ]);
+  const results = [...new Map(lists.flat().map(r => [r.id, r])).values()];
   let creds = null;
   try { creds = (await list(F.query(col('credentials'), F.where('teacherId', '==', me.uid)))).sort(byDateDesc); }
   catch (e) { console.warn('credentials unavailable', e); }
@@ -645,35 +705,34 @@ async function teacherView(me) {
     render();
   }) : rulesNotice('إضافة طلابي وإنشاء الاختبارات');
   const tp = ready ? testsPanel(me, students, tests, results, () => render(), { locked: planBlock(plan) }) : null;
+  const report = st => reportDialog(st, results.filter(r => r.uid === st.id), tests || [], me.schoolName);
 
   const render = () => {
-    const mine = students.filter(s => s.teacherId === me.uid);
-    const myResults = results.filter(r => mine.some(s => s.id === r.uid));
-    const rows = studentRows(students, results).sort((a, b) => (b.teacherId === me.uid) - (a.teacherId === me.uid) || a.name.localeCompare(b.name, 'ar'));
+    const ids = new Set(students.map(st => st.id));
+    const myResults = results.filter(r => ids.has(r.uid));
+    const rows = studentRows(students, myResults).sort((a, b) => (a.grade - b.grade) || a.name.localeCompare(b.name, 'ar'));
     if (tp) tp.refreshList();
     show(
       h('div', { class: 'dash__head' },
         h('div', null, h('h1', null, `أهلاً ${me.name} 👋`), h('p', { class: 'muted' }, `معلم ${SUBJECTS[me.subject] || ''} · ${me.schoolName}`))),
       plan.set && (!plan.active || (plan.days != null && plan.days <= 7)) ? h('div', { class: 'notice notice--warn' }, h('b', null, plan.active ? `اشتراك المدرسة ينتهي خلال ${dN(plan.days)}.` : 'انتهى اشتراك المدرسة.'), h('p', null, 'تواصل مع إدارة مدرستك لتجديد الباقة.')) : null,
-      statCards([['🎒', 'طلابي', mine.length], ['🏫', 'طلاب المدرسة', students.length], ['🗂', 'اختباراتي', tests ? tests.length : 0],
+      statCards([['🎒', 'طلابي', students.length], ['🗂', 'اختباراتي', tests ? tests.length : 0], ['📝', 'نتائج طلابي', myResults.length],
         ['📊', 'متوسط طلابي', pctText(avg(myResults))]]),
+      !students.length ? h('div', { class: 'notice' }, h('b', null, 'لا يوجد طلاب مرتبطون بك بعد.'),
+        h('p', null, 'تربط إدارة المدرسة طلاب فصولك بحسابك من لوحتها (قسم «المعلمون» ← «ربط الطلاب»)، أو أضف طلابك بنفسك من قسم «إضافة طلابي». لا تظهر لك إلا نتائج طلابك.')) : null,
       tp ? tp.node : null,
-      skillsPanel(results.filter(r => r.teacherId === me.uid || mine.some(s => s.id === r.uid)), students, {
-        title: 'المهارات التي يحتاج طلابي إلى تحسينها',
-        onRemedial: tp ? tp.prefill : null,
-        onReport: s => reportDialog(s, results.filter(r => r.uid === s.id), tests || [], me.schoolName)
-      }),
+      skillsPanel(myResults, students, { title: 'المهارات التي يحتاج طلابي إلى تحسينها', onRemedial: tp ? tp.prefill : null, onReport: report }),
       addPanel,
       creds && creds.length ? credsPanel(creds, me.schoolName, 'كلمات المرور الأولية لطلابك. تختفي كلمة المرور من هنا عندما يغيّرها الطالب.') : null,
-      panel('الطلاب وتقاريرهم', null, table([
-        ['الاسم', s => h('span', null, s.name, s.teacherId === me.uid ? h('span', { class: 'badge badge--active new-tag' }, 'طالبي') : null)],
-        ['الصف', s => gradeText(s.grade)], ['اسم المستخدم', s => h('span', { dir: 'ltr' }, usernameOf(s.email) || '—')],
-        ['الاختبارات', s => fmt(s.tests)], ['المتوسط', s => pctText(s.avg)], ['آخر اختبار', s => s.last ? dateText(s.last) : '—'],
-        ['', s => h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: () => reportDialog(s, results.filter(r => r.uid === s.id), tests || [], me.schoolName) }, '📄 التقرير')]
-      ], rows, 'لا يوجد طلاب بعد. أضف طلابك من القسم أعلاه.')),
-      panel('أداء طلاب المدرسة حسب المعايير', null, subjectReport(results)),
-      panel('أحدث النتائج', h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: () => resultsCSV(results) }, 'تصدير CSV'),
-        resultsTable(results.slice(0, 50))));
+      panel(fmt(`طلابي وتقاريرهم (${students.length})`), null, table([
+        ['الاسم', st => st.name],
+        ['الصف', st => gradeText(st.grade)], ['اسم المستخدم', st => h('span', { dir: 'ltr' }, usernameOf(st.email) || '—')],
+        ['الاختبارات', st => fmt(st.tests)], ['المتوسط', st => pctText(st.avg)], ['آخر اختبار', st => st.last ? dateText(st.last) : '—'],
+        ['', st => h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: () => report(st) }, '📄 التقرير')]
+      ], rows, 'لا يوجد طلاب مرتبطون بك بعد.')),
+      panel('أداء طلابي حسب المعايير', null, subjectReport(myResults)),
+      panel('أحدث نتائج طلابي', h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: () => resultsCSV(myResults) }, 'تصدير CSV'),
+        resultsTable(myResults.slice(0, 50))));
   };
   render();
 }
@@ -698,7 +757,7 @@ async function createMember(ctx, { name, role, grade, subject }) {
     const profile = {
       name, email, phone: '', role, status: 'active', schoolId: ctx.schoolId, schoolName: ctx.schoolName,
       grade: role === 'student' ? grade : 0, subject: role === 'teacher' ? subject : '', city: ctx.city || '', stage: '',
-      username, createdBy: ctx.createdBy, createdAt: F.serverTimestamp(), ...(ctx.teacherId ? { teacherId: ctx.teacherId } : {})
+      username, createdBy: ctx.createdBy, createdAt: F.serverTimestamp(), ...(ctx.teacherId ? { teacherId: ctx.teacherId, teacherIds: [ctx.teacherId] } : {})
     };
     const cred = { username, password, name, role, grade: profile.grade, subject: profile.subject, schoolId: ctx.schoolId, createdAt: F.serverTimestamp(), ...(ctx.teacherId ? { teacherId: ctx.teacherId } : {}) };
     const batch = F.writeBatch(db);
@@ -913,12 +972,17 @@ async function schoolView(me) {
       addPanel,
       credPanel,
       panel('أداء المدرسة حسب المعايير', null, subjectReport(results)),
-      panel('المعلمون', null, table([
+      panel('المعلمون وربطهم بالطلاب', null,
+        h('p', { class: 'muted' }, 'يرى كل معلم طلابه المرتبطين به فقط ونتائجهم. اضغط «ربط الطلاب» لتحديد الطلاب الذين يدرّسهم كل معلم؛ ويمكن ربط الطالب بأكثر من معلم.'),
+        table([
         ['الاسم', m => m.name], ['المادة', m => SUBJECTS[m.subject] || '—'], ['اسم المستخدم / البريد', m => h('span', { dir: 'ltr' }, userId(m))],
-        ['الحالة', m => badge(m.status)], ['الإجراء', m => statusActions(m, render)]
+        ['طلابه', m => fmt(students.filter(st => taughtBy(st, m.id)).length)],
+        ['الحالة', m => badge(m.status)],
+        ['الإجراء', m => h('div', { class: 'row-actions' }, h('button', { type: 'button', class: 'btn btn--xs btn--primary', onclick: () => linkStudentsDialog(m, students, render) }, '🔗 ربط الطلاب'), statusActions(m, render))]
       ], teachers, 'لا يوجد معلمون بعد.')),
       panel('الطلاب', null, table([
         ['الاسم', s => s.name], ['الصف', s => gradeText(s.grade)], ['اسم المستخدم / البريد', s => h('span', { dir: 'ltr' }, userId(s))],
+        ['المعلمون', s => teachers.filter(t => taughtBy(s, t.id)).map(t => t.name).join('، ') || h('span', { class: 'muted' }, 'غير مرتبط')],
         ['الاختبارات', s => fmt(s.tests)], ['المتوسط', s => pctText(s.avg)],
         ['الحالة', s => badge(s.status)], ['الإجراء', s => h('div', { class: 'row-actions' }, h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: () => report(s) }, '📄 التقرير'), statusActions(s, render))]
       ], studentRows(students, results), 'لا يوجد طلاب بعد.')),

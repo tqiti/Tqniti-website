@@ -828,3 +828,13 @@ hr.sep { border: 0; border-top: 1px solid var(--border); margin: 12px 0; }
   .booklet--compact .xq__passage b, .booklet--compact .xq__figcap { color: #000; }
   .booklet--compact .bk-body { column-rule-color: #999; }
 }
+
+/* ---------- ربط المعلم بطلابه ---------- */
+.link-grade { border: 1px solid var(--border); border-radius: 12px; padding: 8px 14px 12px; margin: 0; }
+.link-grade legend { padding: 0 6px; font-weight: 700; }
+.link-grade legend label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+.dlg input[type=search] { padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--text); font: inherit; width: 100%; }
+.dlg .stu-pick label, .dlg .link-grade legend label { display: flex; flex-direction: row; align-items: center; gap: 8px; width: auto; font-weight: 500; white-space: nowrap; }
+.dlg .stu-pick input[type=checkbox], .dlg .link-grade input[type=checkbox] { width: 18px; height: 18px; flex: none; margin: 0; padding: 0; }
+.dlg .link-grade legend { white-space: nowrap; }
+.dlg .link-grade .stu-pick { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); max-height: 320px; }
