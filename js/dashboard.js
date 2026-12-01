@@ -1,8 +1,8 @@
 // لوحة التحكم: واجهة مختلفة لكل دور (طالب، معلم، مدرسة، مدير النظام)
-import { configured, db, F, onUser, logout, errorText, createAccount, changePassword, USER_DOMAIN, usernameOf } from './fb.js?v=202611302003';
-import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, WHATSAPP, planState, LINK_DAYS, newLinkCode, linkChild } from './ui.js?v=202611302003';
-import { pickQuestions, availableCount } from './exam-common.js?v=202611302003';
-import { readNoorFile, nameKey } from './noor.js?v=202611302003';
+import { configured, db, F, onUser, logout, errorText, createAccount, changePassword, USER_DOMAIN, usernameOf } from './fb.js?v=202612011126';
+import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, WHATSAPP, planState, LINK_DAYS, newLinkCode, linkChild } from './ui.js?v=202612011126';
+import { pickQuestions, availableCount } from './exam-common.js?v=202612011126';
+import { readNoorFile, nameKey } from './noor.js?v=202612011126';
 
 const BANK = window.NAFES_BANK || {};
 const dN = n => countAr(n, ['يوم', 'يومان', 'أيام', 'يوماً']);

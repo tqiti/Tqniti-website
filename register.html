@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=El+Messiri:wght@600;700&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=202611302003">
+  <link rel="stylesheet" href="styles.css?v=202612011126">
 </head>
 <body class="page-auth">
   <header class="nav">
@@ -80,6 +80,7 @@
           <label>كلمة المرور<input type="password" name="password" required minlength="6" autocomplete="new-password" dir="ltr"></label>
           <label>تأكيد كلمة المرور<input type="password" name="password2" required minlength="6" autocomplete="new-password" dir="ltr"></label>
         </div>
+        <label class="check-line agree"><input type="checkbox" name="agree" required> <span>قرأت <a href="privacy.html" target="_blank">سياسة الخصوصية</a> وأوافق عليها</span></label>
         <button type="submit" class="btn btn--primary btn--block">إنشاء الحساب</button>
         <p class="form__msg" id="msg" role="status" aria-live="polite"></p>
       </form>
@@ -88,8 +89,8 @@
   </main>
 
   <script type="module">
-    import { configured, auth, db, A, F, errorText } from './js/fb.js?v=202611302003';
-    import { h, setMsg, notConfiguredBox, STAGES, PLANS, PAID_PLANS, linkChild } from './js/ui.js?v=202611302003';
+    import { configured, auth, db, A, F, errorText } from './js/fb.js?v=202612011126';
+    import { h, setMsg, notConfiguredBox, STAGES, PLANS, PAID_PLANS, linkChild } from './js/ui.js?v=202612011126';
 
     const form = document.getElementById('regForm');
     const msg = document.getElementById('msg');
@@ -159,6 +160,7 @@
         if (missing.length) return setMsg(msg, 'أكمل الحقول التالية: ' + missing.join('، '), 'err');
         if (form.password.value.length < 6) return setMsg(msg, 'كلمة المرور يجب ألا تقل عن ٦ أحرف.', 'err');
         if (form.password.value !== form.password2.value) return setMsg(msg, 'كلمتا المرور غير متطابقتين.', 'err');
+        if (!form.agree.checked) return setMsg(msg, 'يجب الموافقة على سياسة الخصوصية لإنشاء الحساب.', 'err');
 
         const btn = form.querySelector('[type=submit]');
         btn.disabled = true;

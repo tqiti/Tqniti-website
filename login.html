@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=El+Messiri:wght@600;700&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=202611302003">
+  <link rel="stylesheet" href="styles.css?v=202612011126">
 </head>
 <body class="page-auth">
   <header class="nav">
@@ -33,11 +33,12 @@
       </form>
       <p class="auth__alt">ليس لديك حساب؟ <a href="register.html">أنشئ حساباً جديداً</a></p>
     </div>
+    <p class="legal-link"><a href="privacy.html">سياسة الخصوصية</a></p>
   </main>
 
   <script type="module">
-    import { configured, auth, A, onUser, errorText, toLoginEmail } from './js/fb.js?v=202611302003';
-    import { setMsg, notConfiguredBox } from './js/ui.js?v=202611302003';
+    import { configured, auth, A, onUser, errorText, toLoginEmail } from './js/fb.js?v=202612011126';
+    import { setMsg, notConfiguredBox } from './js/ui.js?v=202612011126';
 
     const form = document.getElementById('loginForm');
     const msg = document.getElementById('msg');
