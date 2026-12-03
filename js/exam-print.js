@@ -1,7 +1,7 @@
 // صفحة طباعة الاختبار: كراسة الأسئلة، وورقة إجابة لكل طالب (تُقرأ آلياً)، وأوراق فارغة، ومفتاح الإجابة.
-import { configured, db, F, onUser, errorText } from './fb.js?v=202612011126';
-import { h, fmt, qN, SUBJECTS, GRADES, notConfiguredBox } from './ui.js?v=202612011126';
-import { renderQuestions, answerSheet, answerKeyTable } from './exam-common.js?v=202612011126';
+import { configured, db, F, onUser, errorText } from './fb.js?v=202612031830';
+import { h, fmt, qN, SUBJECTS, GRADES, notConfiguredBox } from './ui.js?v=202612031830';
+import { renderQuestions, answerSheet, answerKeyTable } from './exam-common.js?v=202612031830';
 
 const app = document.getElementById('app');
 const show = (...n) => app.replaceChildren(...n.filter(Boolean));

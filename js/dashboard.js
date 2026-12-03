@@ -1,8 +1,8 @@
 // لوحة التحكم: واجهة مختلفة لكل دور (طالب، معلم، مدرسة، مدير النظام)
-import { configured, db, F, onUser, logout, errorText, createAccount, changePassword, USER_DOMAIN, usernameOf } from './fb.js?v=202612011126';
-import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, WHATSAPP, planState, LINK_DAYS, newLinkCode, linkChild } from './ui.js?v=202612011126';
-import { pickQuestions, availableCount } from './exam-common.js?v=202612011126';
-import { readNoorFile, nameKey } from './noor.js?v=202612011126';
+import { configured, db, F, onUser, logout, errorText, createAccount, changePassword, USER_DOMAIN, usernameOf } from './fb.js?v=202612031830';
+import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, WHATSAPP, planState, LINK_DAYS, newLinkCode, linkChild } from './ui.js?v=202612031830';
+import { pickQuestions, availableCount } from './exam-common.js?v=202612031830';
+import { readNoorFile, nameKey } from './noor.js?v=202612031830';
 
 const BANK = window.NAFES_BANK || {};
 const dN = n => countAr(n, ['يوم', 'يومان', 'أيام', 'يوماً']);
@@ -581,7 +581,7 @@ function weakDomains(rs, subject) {
 }
 
 // لوحة «المهارات التي تحتاج إلى تحسين»: الإتقان في كل معيار ومستوى معرفي، والطلاب الذين يحتاجون دعماً
-function skillsPanel(results, students, { title = 'المهارات التي تحتاج إلى تحسين', onRemedial, onReport } = {}) {
+function skillsPanel(results, students, { title = 'المهارات التي تحتاج إلى تحسين', onRemedial, onReport, schoolName = '' } = {}) {
   const subjects = Object.keys(SUBJECTS).filter(s => results.some(r => r.subject === s));
   if (!subjects.length) return panel(title, null, h('p', { class: 'empty' }, 'يظهر التحليل بعد تصحيح أول اختبار.'));
   const opt = (v, t) => h('option', { value: String(v) }, t);
@@ -605,10 +605,19 @@ function skillsPanel(results, students, { title = 'المهارات التي ت�
     });
     const stuList = Object.values(per).map(st => ({ ...st, avg: avg(st.rs), weak: weakDomains(st.rs, s) }));
     const order = Object.keys((BANK[s] && BANK[s].domains) || dom).filter(d => dom[d]);
-    const weakIn = d => stuList.filter(st => st.weak.some(w => w.d === d));
+    // الطلاب دون ٦٠٪ في هذا المعيار (حتى لو جاء عليه سؤال واحد)
+    const weakIn = d => stuList.filter(st => { const v = tally(st.rs, 'byDomain')[d]; return v && v.n && v.ok / v.n < 0.6; });
     const rows = order.map(d => ({ d, p: rate(dom[d]), v: dom[d], weak: weakIn(d), rated: stuList.filter(st => tally(st.rs, 'byDomain')[d]).length }));
     const priorities = rows.filter(r => r.p < 60).sort((a, b) => a.p - b.p).slice(0, 3);
+    // خطة تحسين جاهزة في المكتبة بالمعايير التي لم تصل إلى الإتقان
+    const openPlan = () => {
+      const weak = rows.filter(r => r.p < 80).sort((a, b) => a.p - b.p);
+      try { sessionStorage.setItem('mt-plan', JSON.stringify({ subject: s, grade: g, school: schoolName || '', rows: (weak.length ? weak : rows).map(r => ({ d: r.d, pct: r.p })) })); } catch (e) { /* غير متاح */ }
+      location.href = 'library.html#improve';
+    };
     body.replaceChildren(
+      h('div', { class: 'row-actions' }, h('button', { type: 'button', class: 'btn btn--xs btn--primary', onclick: openPlan }, '📋 خطة تحسين لهذه النتائج'),
+        h('a', { class: 'btn btn--xs btn--ghost', href: 'library.html#notes' }, '📘 مذكرات شرح المعايير')),
       h('p', { class: 'muted' }, fmt(`مبني على ${rs.length} نتيجة لـ ${stuList.length} من الطلاب. المعيار المتقن ٨٠٪ فأكثر، ويحتاج تحسيناً إذا قلّ عن ٦٠٪.`)),
       priorities.length ? h('div', { class: 'notice notice--warn' },
         h('b', null, 'أولويات التحسين:'),
@@ -723,7 +732,7 @@ async function teacherView(me) {
       !students.length ? h('div', { class: 'notice' }, h('b', null, 'لا يوجد طلاب مرتبطون بك بعد.'),
         h('p', null, 'تربط إدارة المدرسة طلاب فصولك بحسابك من لوحتها (قسم «المعلمون» ← «ربط الطلاب»)، أو أضف طلابك بنفسك من قسم «إضافة طلابي». لا تظهر لك إلا نتائج طلابك.')) : null,
       tp ? tp.node : null,
-      skillsPanel(myResults, students, { title: 'المهارات التي يحتاج طلابي إلى تحسينها', onRemedial: tp ? tp.prefill : null, onReport: report }),
+      skillsPanel(myResults, students, { title: 'المهارات التي يحتاج طلابي إلى تحسينها', onRemedial: tp ? tp.prefill : null, onReport: report, schoolName: me.schoolName }),
       addPanel,
       creds && creds.length ? credsPanel(creds, me.schoolName, 'كلمات المرور الأولية لطلابك. تختفي كلمة المرور من هنا عندما يغيّرها الطالب.') : null,
       panel(fmt(`طلابي وتقاريرهم (${students.length})`), null, table([
@@ -968,7 +977,7 @@ async function schoolView(me) {
         ['البريد', m => h('span', { dir: 'ltr' }, m.email)], ['التاريخ', m => dateText(m.createdAt)], ['الإجراء', m => statusActions(m, render)]
       ], pending)) : null,
       tp ? tp.node : rulesNotice('إنشاء اختبارات المدرسة وتصحيحها'),
-      skillsPanel(results, students, { title: 'المهارات التي تحتاج إلى تحسين في المدرسة', onRemedial: tp ? tp.prefill : null, onReport: report }),
+      skillsPanel(results, students, { title: 'المهارات التي تحتاج إلى تحسين في المدرسة', onRemedial: tp ? tp.prefill : null, onReport: report, schoolName: me.schoolName }),
       tests ? teachersPanel(teachers, students, tests, results) : null,
       tests ? schoolTestsPanel(tests, results, me) : null,
       addPanel,
