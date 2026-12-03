@@ -1,8 +1,8 @@
 // صفحة التصحيح الآلي: تصوير ورقة الإجابة وقراءتها، أو إدخال الإجابات يدوياً، ثم حفظ النتيجة في تقرير الطالب.
-import { configured, db, F, onUser, errorText } from './fb.js?v=202612031902';
-import { h, fmt, qN, countAr, SUBJECTS, GRADES, dateText, notConfiguredBox } from './ui.js?v=202612031902';
-import { downloadXLSX } from './noor.js?v=202612031902';
-import { LETTERS, gradeAnswers, correctPos, imageToCanvas, scanSheet, drawScanOverlay, questionMap } from './exam-common.js?v=202612031902';
+import { configured, db, F, onUser, errorText } from './fb.js?v=202612031920';
+import { h, fmt, qN, countAr, SUBJECTS, GRADES, dateText, notConfiguredBox } from './ui.js?v=202612031920';
+import { downloadXLSX } from './noor.js?v=202612031920';
+import { LETTERS, gradeAnswers, correctPos, imageToCanvas, scanSheet, drawScanOverlay, questionMap, readQR, sameTest } from './exam-common.js?v=202612031920';
 
 const app = document.getElementById('app');
 const show = (...n) => app.replaceChildren(...n.filter(Boolean));
@@ -89,6 +89,8 @@ function analysisPanel(test, results) {
 function render(test, me, students, results, canGrade = true) {
   const n = test.items.length;
   let answers = new Array(n).fill(-1), current = null;
+  let unclear = new Map();      // رقم السؤال ← سبب الحاجة إلى التحقق
+  let reviewing = null;         // عنصر من دفعة الأوراق يُراجع الآن
 
   // ---------- اختيار الطالب ----------
   const pick = h('select', { id: 'gStudent' });
@@ -99,20 +101,37 @@ function render(test, me, students, results, canGrade = true) {
     pick.value = keep && students.some(s => s.id === keep) ? keep : (firstOpen || students[0] || {}).id || '';
   };
 
+  // قائمة الطالب داخل لوحة المراجعة (تُضبط تلقائياً من رمز QR، ويمكن تغييرها)
+  const pickInWork = h('select', { id: 'gWorkStudent' });
+  const fillWorkPick = sel => {
+    pickInWork.replaceChildren(h('option', { value: '' }, '— اختر الطالب —'), ...students.map((st, i) => h('option', { value: st.id }, `${fmt(i + 1)}. ${st.name}`)));
+    pickInWork.value = sel || '';
+  };
+  pickInWork.addEventListener('change', () => {
+    current = students.find(st => st.id === pickInWork.value) || null;
+    work.querySelector('#workTitle').textContent = current ? `مراجعة ورقة: ${current.name}` : 'مراجعة ورقة: اختر الطالب';
+  });
+
   // ---------- شبكة الإجابات (قابلة للتعديل) ----------
   const grid = h('div', { class: 'scan-grid' });
   const scoreLine = h('p', { class: 'quiz__info' });
+  const checkNote = h('p', { class: 'notice unclear-note', hidden: true });
   const drawGrid = () => {
-    grid.replaceChildren(...test.items.map((it, q) => h('div', { class: 'scan-row' + (answers[q] < 0 ? ' flag' : '') },
+    grid.replaceChildren(...test.items.map((it, q) => h('div', { class: 'scan-row' + (answers[q] < 0 ? ' flag' : '') + (unclear.has(q) ? ' unclear' : ''), title: unclear.get(q) || '' },
       h('b', null, fmt(q + 1)),
       ...LETTERS.map((L, pos) => {
         const b = h('button', { type: 'button', class: (answers[q] === pos ? 'on' : '') + (pos === correctPos(it) ? ' key' : ''), title: pos === correctPos(it) ? 'الإجابة الصحيحة' : '' }, L);
-        b.addEventListener('click', () => { answers[q] = answers[q] === pos ? -1 : pos; drawGrid(); });
+        // أي تعديل على السؤال يعني أن المعلم تحقق منه
+        b.addEventListener('click', () => { answers[q] = answers[q] === pos ? -1 : pos; unclear.delete(q); drawGrid(); });
         return b;
-      }))));
+      }),
+      unclear.has(q) ? h('button', { type: 'button', class: 'btn btn--xs btn--ghost ok-btn', title: 'القراءة صحيحة', onclick: () => { unclear.delete(q); drawGrid(); } }, '✓') : null,
+      unclear.has(q) ? h('small', { class: 'why' }, unclear.get(q)) : null)));
     const g = gradeAnswers(test, answers);
     const blank = answers.filter(a => a === -1).length, multi = answers.filter(a => a === -2).length;
     scoreLine.textContent = fmt(`الدرجة: ${g.score} من ${g.total} (${g.pct}%)`) + (blank ? fmt(` · بلا إجابة: ${blank}`) : '') + (multi ? fmt(` · أكثر من إجابة: ${multi}`) : '');
+    checkNote.hidden = !unclear.size;
+    checkNote.textContent = fmt(`⚠️ ${unclear.size} من الإجابات تحتاج تحققاً (الأسئلة: ${[...unclear.keys()].map(x => x + 1).join('، ')}). اضغط الحرف الصحيح، أو ✓ إن كانت القراءة صحيحة.`);
   };
 
   // ---------- التصوير والقراءة ----------
@@ -122,36 +141,55 @@ function render(test, me, students, results, canGrade = true) {
   const work = h('div', { class: 'panel', hidden: true },
     h('div', { class: 'panel__head' }, h('h2', { id: 'workTitle' }), h('div', { class: 'panel__actions' })),
     canvasBox,
-    h('p', { class: 'muted' }, 'راجع الإجابات المقروءة، واضغط أي حرف لتعديله. الحرف المحاط بإطار أخضر هو الإجابة الصحيحة، والأسئلة البرتقالية بلا إجابة أو فيها أكثر من إجابة.'),
-    grid, scoreLine,
+    h('label', { class: 'work-student' }, 'الطالب', pickInWork),
+    h('p', { class: 'muted' }, 'راجع الإجابات المقروءة، واضغط أي حرف لتعديله. الحرف المحاط بإطار أخضر هو الإجابة الصحيحة. الأسئلة المحاطة بإطار برتقالي غير واضحة وتحتاج تحققك قبل الاعتماد.'),
+    checkNote, grid, scoreLine,
     h('div', { class: 'scan-actions' },
-      h('button', { type: 'button', class: 'btn btn--primary', id: 'saveBtn', onclick: () => save() }, 'حفظ النتيجة'),
-      h('button', { type: 'button', class: 'btn btn--ghost', onclick: () => { work.hidden = true; } }, 'إلغاء'),
+      h('button', { type: 'button', class: 'btn btn--primary', id: 'saveBtn', onclick: () => save() }, 'اعتماد النتيجة وحفظها'),
+      h('button', { type: 'button', class: 'btn btn--ghost', onclick: () => { work.hidden = true; reviewing = null; } }, 'إلغاء'),
       msg));
 
-  const startWork = (title) => {
-    current = students.find(s => s.id === pick.value);
-    if (!current) return false;
+  const startWork = (title, uid = pick.value) => {
+    current = students.find(s => s.id === uid) || null;
+    fillWorkPick(current ? current.id : '');
     work.hidden = false;
-    work.querySelector('#workTitle').textContent = `${title}: ${current.name}`;
+    work.querySelector('#workTitle').textContent = current ? `${title}: ${current.name}` : `${title}: اختر الطالب`;
     msg.textContent = ''; msg.className = 'form__msg';
     return true;
+  };
+  // من الذي تخص الورقة؟ رمز QR أولاً، وإلا الطالب المختار
+  const whoIs = (c, scan) => {
+    const qr = readQR(c, scan);
+    if (!qr) return { uid: null, note: '' };
+    if (!sameTest(qr, id)) return { uid: null, note: 'رمز QR في هذه الورقة لاختبار آخر.', wrong: true };
+    if (!students.some(st => st.id === qr.uid)) return { uid: null, note: 'صاحب رمز QR غير مكلّف بهذا الاختبار.', wrong: true };
+    return { uid: qr.uid, note: '' };
   };
 
   file.addEventListener('change', async () => {
     const f = file.files[0];
     file.value = '';
-    if (!f || !startWork('تصحيح ورقة')) return;
+    if (!f) return;
+    reviewing = null;
+    startWork('تصحيح ورقة');
     canvasBox.replaceChildren(h('p', { class: 'muted' }, 'جارٍ قراءة الورقة…'));
     try {
       const c = await imageToCanvas(f);
       const scan = scanSheet(c, n);
+      const who = whoIs(c, scan);
+      if (who.uid) {
+        pick.value = who.uid;
+        startWork('تصحيح ورقة', who.uid);
+        msg.textContent = '🔎 تعرّفت على الطالب من رمز QR.'; msg.className = 'form__msg ok';
+      } else if (who.note) { msg.textContent = '⚠️ ' + who.note; msg.className = 'form__msg err'; }
+      unclear = new Map();
       if (!scan.ok) {
         answers = new Array(n).fill(-1);
         canvasBox.replaceChildren(h('div', { class: 'notice' }, h('b', null, 'لم أتمكن من تحديد ورقة الإجابة في الصورة.'),
           h('p', null, 'تأكد أن المربعات السوداء الأربعة في زوايا الورقة ظاهرة كلها، وأن الورقة مسطحة والإضاءة جيدة، ثم صوّرها مرة أخرى. ويمكنك إدخال الإجابات يدوياً من الشبكة أدناه.')));
       } else {
         answers = scan.answers.slice();
+        unclear = new Map(scan.unclear.map(u => [u.q, u.reason]));
         drawScanOverlay(c, scan, test);
         c.className = 'scan-canvas';
         canvasBox.replaceChildren(c);
@@ -165,39 +203,166 @@ function render(test, me, students, results, canGrade = true) {
   });
 
   const manual = () => {
-    if (!startWork('إدخال يدوي')) return;
+    reviewing = null; unclear = new Map();
+    startWork('إدخال يدوي');
     answers = new Array(n).fill(-1);
     canvasBox.replaceChildren();
     drawGrid();
     work.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  // يحفظ نتيجة طالب (ويستبدل السابقة إن وُجدت)
+  async function writeResult(student, ans) {
+    const g = gradeAnswers(test, ans);
+    const r = {
+      uid: student.id, schoolId: test.schoolId, studentName: student.name, studentGrade: student.grade || 0,
+      subject: test.subject, gradeFilter: String(test.grade), domainFilter: test.domain || 'all',
+      score: g.score, total: g.total, pct: g.pct, byDomain: g.byDomain, byLevel: g.byLevel, durationSec: 0,
+      testId: id, teacherId: me.uid, source: 'paper', answers: ans.map(a => (a < 0 ? -1 : a)), enteredBy: me.uid, createdAt: F.serverTimestamp()
+    };
+    const ref = F.doc(db, 'results', `${id}_${student.id}`);
+    if (results[student.id]) await F.deleteDoc(ref);
+    await F.setDoc(ref, r);
+    results[student.id] = { ...r, createdAt: new Date() };
+    return g;
+  }
+  const refreshAll = () => { fillPick(); drawTable(); drawStats(); drawAnalysis(); drawQueue(); };
+
   async function save() {
     const btn = work.querySelector('#saveBtn');
-    const g = gradeAnswers(test, answers);
+    if (!current) { msg.textContent = 'اختر الطالب صاحب الورقة أولاً.'; msg.className = 'form__msg err'; return; }
+    if (unclear.size && !confirm(fmt(`ما زالت ${unclear.size} من الإجابات غير متحقق منها. هل تريد الاعتماد كما هي؟`))) return;
     const prev = results[current.id];
     if (prev && !confirm(`لدى ${current.name} نتيجة محفوظة (${prev.pct}٪). هل تريد استبدالها؟`)) return;
     btn.disabled = true;
-    const r = {
-      uid: current.id, schoolId: test.schoolId, studentName: current.name, studentGrade: current.grade || 0,
-      subject: test.subject, gradeFilter: String(test.grade), domainFilter: test.domain || 'all',
-      score: g.score, total: g.total, pct: g.pct, byDomain: g.byDomain, byLevel: g.byLevel, durationSec: 0,
-      testId: id, teacherId: me.uid, source: 'paper', answers: answers.map(a => (a < 0 ? -1 : a)), enteredBy: me.uid, createdAt: F.serverTimestamp()
-    };
     try {
-      const ref = F.doc(db, 'results', `${id}_${current.id}`);
-      if (prev) await F.deleteDoc(ref);
-      await F.setDoc(ref, r);
-      results[current.id] = { ...r, createdAt: new Date() };
-      msg.textContent = fmt(`✔ حُفظت نتيجة ${current.name}: ${g.score} من ${g.total} (${g.pct}%).`); msg.className = 'form__msg ok';
-      fillPick(); drawTable(); drawStats(); drawAnalysis();
-      setTimeout(() => { work.hidden = true; pick.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 1400);
+      const g = await writeResult(current, answers);
+      if (reviewing) { reviewing.uid = current.id; reviewing.answers = answers.slice(); reviewing.unclear = new Map(); reviewing.status = 'saved'; reviewing = null; }
+      msg.textContent = fmt(`✔ اعتُمدت نتيجة ${current.name}: ${g.score} من ${g.total} (${g.pct}%).`); msg.className = 'form__msg ok';
+      refreshAll();
+      setTimeout(() => { work.hidden = true; (queue.length ? batchPanel : pick).scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 1400);
     } catch (e) {
       console.error(e);
       msg.textContent = errorText(e); msg.className = 'form__msg err';
     }
     btn.disabled = false;
   }
+
+  // ---------- تصحيح مجموعة أوراق دفعة واحدة ----------
+  const queue = [];
+  const STATUS = {
+    reading: ['badge--pending', '⏳ جارٍ القراءة'], ready: ['badge--active', '✅ جاهزة'], check: ['badge--mid', '⚠️ تحتاج تحققاً'],
+    nostudent: ['badge--mid', '👤 حدّد الطالب'], dup: ['badge--mid', '⚠️ الطالب مكرر'], error: ['badge--suspended', '❌ تعذّرت القراءة'], saved: ['badge--active', '✔ اعتُمدت']
+  };
+  const statusOf = it => {
+    if (it.status === 'saved' || it.status === 'reading') return it.status;
+    if (it.err && !it.answers) return 'error';
+    if (!it.uid) return 'nostudent';
+    if (queue.some(o => o !== it && o.uid === it.uid && o.status !== 'saved')) return 'dup';
+    return it.unclear.size || it.err ? 'check' : 'ready';
+  };
+  const bFiles = h('input', { type: 'file', accept: 'image/*', multiple: true, id: 'batchFiles', hidden: true });
+  const qBox = h('div');
+  const doneBox = h('div', { class: 'batch-done' });
+  const approveBtn = h('button', { type: 'button', class: 'btn btn--primary', id: 'approveAll' });
+  async function addFiles(files) {
+    const list = [...files].filter(f => /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic)$/i.test(f.name));
+    for (const f of list) {
+      const it = { name: f.name, status: 'reading', unclear: new Map(), answers: null, uid: null, err: '' };
+      queue.push(it); drawQueue();
+      try {
+        const c = await imageToCanvas(f);
+        const scan = scanSheet(c, n);
+        const who = whoIs(c, scan);
+        it.uid = who.uid; it.err = who.note;
+        if (scan.ok) {
+          it.answers = scan.answers.slice();
+          it.unclear = new Map(scan.unclear.map(u => [u.q, u.reason]));
+          drawScanOverlay(c, scan, test);
+        } else it.err = 'لم تُحدَّد الورقة في الصورة: صوّرها مرة أخرى بحيث تظهر المربعات الأربعة.';
+        it.canvas = c; it.thumb = c.toDataURL('image/jpeg', 0.5);
+      } catch (e) { console.error(e); it.err = 'تعذّر فتح الصورة.'; }
+      it.status = 'done';
+      drawQueue();
+    }
+  }
+  bFiles.addEventListener('change', () => { addFiles(bFiles.files).then(() => { bFiles.value = ''; }); });
+  const drop = h('div', { class: 'batch-drop' },
+    h('b', null, '📚 اسحب صور أوراق الإجابة هنا، أو اخترها مرة واحدة'),
+    h('span', { class: 'muted' }, 'يتعرّف الموقع على كل طالب من رمز QR في ورقته، ويقرأ إجاباته، ويحدد الإجابات غير الواضحة لتتحقق منها.'),
+    h('label', { class: 'btn btn--primary file-btn' }, '🗂 اختيار صور الأوراق', bFiles));
+  drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('is-over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('is-over'));
+  drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('is-over'); addFiles(e.dataTransfer.files); });
+
+  function review(it) {
+    reviewing = it;
+    startWork('مراجعة ورقة', it.uid || '');
+    answers = it.answers ? it.answers.slice() : new Array(n).fill(-1);
+    unclear = new Map(it.unclear);
+    if (it.canvas) { it.canvas.className = 'scan-canvas'; canvasBox.replaceChildren(it.canvas); } else canvasBox.replaceChildren();
+    if (it.err) { msg.textContent = '⚠️ ' + it.err; msg.className = 'form__msg err'; }
+    drawGrid();
+    work.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function drawQueue() {
+    queue.forEach(it => { if (it.status !== 'saved' && it.status !== 'reading') it.status = statusOf(it); });
+    const count = k => queue.filter(it => it.status === k).length;
+    const ready = queue.filter(it => it.status === 'ready');
+    approveBtn.textContent = fmt(`✅ اعتماد الأوراق الجاهزة (${ready.length})`);
+    approveBtn.disabled = !ready.length;
+    if (!queue.length) { qBox.replaceChildren(); return; }
+    qBox.replaceChildren(
+      h('div', { class: 'batch-sum' },
+        ...['ready', 'check', 'nostudent', 'dup', 'error', 'saved', 'reading'].filter(k => count(k)).map(k => h('span', { class: 'badge ' + STATUS[k][0] }, fmt(`${STATUS[k][1]}: ${count(k)}`))),
+        approveBtn),
+      h('div', { class: 'tbl-wrap' }, h('table', { class: 'tbl batch-tbl' },
+        h('thead', null, h('tr', null, ...['', 'الصورة', 'الطالب', 'الدرجة', 'الحالة', ''].map(t => h('th', null, t)))),
+        h('tbody', null, queue.map((it, i) => {
+          const sel = h('select', { 'aria-label': 'الطالب', disabled: it.status === 'saved' },
+            h('option', { value: '' }, '— اختر الطالب —'), ...students.map(st => h('option', { value: st.id, selected: st.id === it.uid }, st.name)));
+          sel.addEventListener('change', () => { it.uid = sel.value || null; if (it.err && /رمز QR|غير مكلّف/.test(it.err)) it.err = ''; drawQueue(); });
+          const g = it.answers ? gradeAnswers(test, it.answers) : null;
+          const st = STATUS[it.status] || STATUS.reading;
+          return h('tr', null,
+            h('td', { 'data-label': '#' }, fmt(i + 1)),
+            h('td', { 'data-label': 'الصورة' }, it.thumb ? h('img', { class: 'thumb', src: it.thumb, alt: it.name }) : h('span', { class: 'muted' }, it.name)),
+            h('td', { 'data-label': 'الطالب' }, sel),
+            h('td', { 'data-label': 'الدرجة' }, g ? fmt(`${g.score} من ${g.total}`) : '—'),
+            h('td', { 'data-label': 'الحالة' }, h('span', { class: 'badge ' + st[0] }, st[1]),
+              it.unclear.size && it.status !== 'saved' ? h('small', { class: 'muted' }, fmt(` ${it.unclear.size} غير واضحة`)) : null,
+              it.err ? h('small', { class: 'err', style: 'display:block' }, it.err) : null),
+            h('td', { 'data-label': '' }, it.status === 'reading' || it.status === 'saved' ? '' : h('div', { class: 'row-actions' },
+              h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: () => review(it) }, it.status === 'ready' ? 'عرض' : 'مراجعة'),
+              h('button', { type: 'button', class: 'btn btn--xs btn--ghost', title: 'إزالة', onclick: () => { queue.splice(queue.indexOf(it), 1); drawQueue(); } }, '✕'))));
+        })))));
+  }
+  approveBtn.addEventListener('click', async () => {
+    const ready = queue.filter(it => it.status === 'ready');
+    const over = ready.filter(it => results[it.uid]).length;
+    if (over && !confirm(fmt(`${over} من هذه الأوراق لطلاب لديهم نتائج محفوظة، وستُستبدل. هل تريد المتابعة؟`))) return;
+    approveBtn.disabled = true;
+    const saved = [];
+    for (const it of ready) {
+      const student = students.find(st => st.id === it.uid);
+      try { const g = await writeResult(student, it.answers); it.status = 'saved'; saved.push({ student, g }); }
+      catch (e) { console.error(e); it.err = errorText(e); }
+      drawQueue();
+    }
+    refreshAll();
+    if (!saved.length) return;
+    // تحليل فوري لما اعتُمد
+    const avg = Math.round(saved.reduce((x, s) => x + s.g.pct, 0) / saved.length);
+    const low = saved.filter(s => s.g.pct < 60);
+    doneBox.replaceChildren(h('div', { class: 'notice notice--ok' },
+      h('b', null, fmt(`✔ اعتُمدت ${saved.length} ورقة. متوسط الدفعة ${avg}%.`)),
+      low.length ? h('p', null, fmt(`دون ٦٠٪: ${low.map(s => s.student.name).join('، ')}.`)) : h('p', null, 'لا يوجد طالب دون ٦٠٪ في هذه الدفعة.'),
+      queue.some(it => ['check', 'nostudent', 'dup', 'error'].includes(it.status)) ? h('p', null, 'بقيت أوراق تحتاج مراجعتك في الجدول أعلاه.') : null,
+      h('button', { type: 'button', class: 'btn btn--sm btn--primary', onclick: () => analysisBox.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, '📊 عرض تحليل النتائج المحدّث')));
+  });
+  const batchPanel = h('div', { class: 'panel', id: 'batchPanel' },
+    h('div', { class: 'panel__head' }, h('h2', null, '📚 تصحيح مجموعة أوراق دفعة واحدة')),
+    drop, qBox, doneBox);
 
   // ---------- النتائج ----------
   const tableBox = h('div');
@@ -250,6 +415,7 @@ function render(test, me, students, results, canGrade = true) {
           h('button', { type: 'button', class: 'btn btn--ghost', onclick: manual }, '✍️ إدخال يدوي')),
         h('p', { class: 'hint' }, 'صوّر الورقة كاملة من الأعلى، بحيث تظهر المربعات السوداء الأربعة في زواياها، في مكان جيد الإضاءة. يقرأ الموقع الدوائر المظللة ويصحّحها، ثم تراجعها وتحفظها.')) :
         h('p', { class: 'muted' }, 'لا يوجد طلاب مكلّفون بهذا الاختبار.')) : null,
+    canGrade && students.length ? batchPanel : null,
     work,
     h('div', { class: 'panel' }, h('div', { class: 'panel__head' }, h('h2', null, 'النتائج'),
       h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: e => exportXLSX(e.target) }, '⬇️ تصدير Excel لرصد الدرجات')), tableBox),

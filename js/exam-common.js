@@ -1,6 +1,6 @@
 // أدوات مشتركة للاختبارات: معرّفات الأسئلة، عرضها، التصحيح، ورقة الإجابة، وقراءتها آلياً من صورة.
 // لا تعتمد على Firebase حتى يمكن استخدامها واختبارها مستقلة.
-import { h, fmt, qN, GRADES, SUBJECTS } from './ui.js?v=202612031902';
+import { h, fmt, qN, GRADES, SUBJECTS } from './ui.js?v=202612031920';
 
 export const LETTERS = ['أ', 'ب', 'ج', 'د'];
 export const MAX_QUESTIONS = 40;
@@ -148,6 +148,48 @@ export function bubbleCenter(q, pos) {
 }
 const refPoint = q => { const c = SHEET.cols[Math.floor(q / SHEET.perCol)]; return [c.ref, SHEET.y0 + (q % SHEET.perCol) * SHEET.dy]; };
 
+// ---------- رمز QR لكل طالب ----------
+// يحمل معرّف الاختبار ومعرّف الطالب، فتتعرف صفحة التصحيح على صاحب الورقة تلقائياً.
+export const QR_BOX = { x: 21, y: 26, size: 30 }; // بالمليمتر، أعلى يسار الورقة بعيداً عن علامة الزاوية
+// محتوى قصير (أول ٨ أحرف من معرّف الاختبار + معرّف الطالب) ليبقى الرمز بمربعات كبيرة سهلة القراءة
+export const qrPayload = (testId, uid) => `M|${String(testId).slice(0, 8)}|${uid}`;
+export const sameTest = (qr, testId) => qr && qr.testId === String(testId).slice(0, 8);
+export function parseQR(text) {
+  const m = /^M\|([^|]+)\|([^|]+)$/.exec(String(text || '').trim());
+  return m ? { testId: m[1], uid: m[2] } : null;
+}
+function qrSvg(text) {
+  const q = window.qrcode(0, 'M');
+  q.addData(text); q.make();
+  const n = q.getModuleCount(), pad = 3, N = n + pad * 2;
+  let d = '';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += `M${c + pad} ${r + pad}h1v1h-1z`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${N} ${N}" shape-rendering="crispEdges" width="100%" height="100%"><rect width="${N}" height="${N}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+}
+// يقرأ رمز QR من صورة الورقة. يقوّم منطقة الرمز أولاً بالتحويل المحسوب من علامات الزوايا، ثم يجرب الصورة كاملة.
+export function readQR(canvas, scan) {
+  if (!window.jsQR) return null;
+  const W = canvas.width, H = canvas.height;
+  const src = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, H).data;
+  if (scan && scan.ok) {
+    for (const scale of [9, 6, 12]) {
+      const m = 4, x0 = QR_BOX.x - m, y0 = QR_BOX.y - m, side = QR_BOX.size + m * 2, P = Math.round(side * scale);
+      const out = new Uint8ClampedArray(P * P * 4);
+      for (let j = 0; j < P; j++) for (let i = 0; i < P; i++) {
+        const [u, v] = scan.map(x0 + i / scale, y0 + j / scale);
+        const x = Math.round(u), y = Math.round(v), o = (j * P + i) * 4;
+        if (x < 0 || y < 0 || x >= W || y >= H) { out[o] = out[o + 1] = out[o + 2] = 255; } else { const k = (y * W + x) * 4; out[o] = src[k]; out[o + 1] = src[k + 1]; out[o + 2] = src[k + 2]; }
+        out[o + 3] = 255;
+      }
+      const r = window.jsQR(out, P, P, { inversionAttempts: 'dontInvert' });
+      const p = r && parseQR(r.data);
+      if (p) return p;
+    }
+  }
+  const r = window.jsQR(src, W, H, { inversionAttempts: 'dontInvert' });
+  return r ? parseQR(r.data) : null;
+}
+
 const mm = (el, x, y, w, hh) => { el.style.left = x + 'mm'; el.style.top = y + 'mm'; if (w != null) el.style.width = w + 'mm'; if (hh != null) el.style.height = hh + 'mm'; return el; };
 
 export function answerSheet(test, { student = null, index = null, schoolName = '' } = {}) {
@@ -162,6 +204,13 @@ export function answerSheet(test, { student = null, index = null, schoolName = '
     h('div', { class: 'omr-help' },
       h('span', null, 'ظلّل دائرة واحدة فقط لكل سؤال تظليلاً كاملاً بقلم رصاص أو أزرق داكن، ولا تكتب خارج الدوائر.'),
       h('span', { class: 'omr-eg' }, 'صحيح: ', h('i', { class: 'omr-eg-on' }), '  خطأ: ', h('i', { class: 'omr-eg-x' }, '✕'), h('i', { class: 'omr-eg-x' }, '✓')))), 30, 26, 150, 62);
+  const withQR = !!(student && test.id && window.qrcode);
+  if (withQR) {
+    mm(head, QR_BOX.x + QR_BOX.size + 4, 26, 180 - (QR_BOX.x + QR_BOX.size + 4), 62);
+    const qr = mm(h('div', { class: 'omr-qr' }), QR_BOX.x, QR_BOX.y, QR_BOX.size, QR_BOX.size);
+    qr.innerHTML = qrSvg(qrPayload(test.id, student.id));
+    sheet.append(qr, mm(h('div', { class: 'omr-qr-cap' }, 'رمز الطالب — لا تكتب عليه'), QR_BOX.x - 2, QR_BOX.y + QR_BOX.size + 0.5, QR_BOX.size + 4, 4));
+  }
   sheet.append(head);
   for (let c = 0; c < Math.ceil(n / SHEET.perCol); c++) {
     const col = SHEET.cols[c];
@@ -306,7 +355,7 @@ export function scanSheet(canvas, n) {
     }
     return cnt ? sum / cnt : 255;
   };
-  const answers = [], scores = [];
+  const answers = [], scores = [], unclear = [];
   for (let q = 0; q < n; q++) {
     const [rx, ry] = refPoint(q);
     const ref = Math.max(60, sampleMean(rx, ry, 1.4));
@@ -317,8 +366,14 @@ export function scanSheet(canvas, n) {
     if (top[0] < 0.28) answers.push(-1);
     else if (second[0] >= 0.28 && top[0] - second[0] < 0.22) answers.push(-2);
     else answers.push(top[1]);
+    // إجابات تحتاج تحققاً من المعلم قبل الاعتماد
+    const a = answers[q];
+    if (a === -1) unclear.push({ q, reason: top[0] >= 0.14 ? 'تظليل خفيف جداً أو ممسوح' : 'بلا إجابة' });
+    else if (a === -2) unclear.push({ q, reason: 'أكثر من إجابة مظللة' });
+    else if (top[0] < 0.42) unclear.push({ q, reason: 'تظليل خفيف' });
+    else if (second[0] >= 0.12) unclear.push({ q, reason: 'آثار تظليل على خيار آخر (ربما مسح)' });
   }
-  return { ok: true, answers, scores, map };
+  return { ok: true, answers, scores, map, unclear };
 }
 
 // يرسم نتيجة القراءة فوق الصورة للمراجعة
@@ -337,6 +392,11 @@ export function drawScanOverlay(canvas, scan, test) {
       const rad = Math.abs(u2 - u);
       if (pos === a) { ctx.strokeStyle = pos === right ? '#16a34a' : '#dc2626'; ctx.beginPath(); ctx.arc(u, v, rad, 0, Math.PI * 2); ctx.stroke(); }
       else if (pos === right && a !== right) { ctx.strokeStyle = 'rgba(22,163,74,.55)'; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.arc(u, v, rad, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
+    }
+    if (scan.unclear && scan.unclear.some(u => u.q === q)) {
+      const [x1, y1] = bubbleCenter(q, 0), [x4] = bubbleCenter(q, 3);
+      const [a1, b1] = scan.map(x1 + SHEET.r + 2, y1 - SHEET.r - 1.5), [a2, b2] = scan.map(x4 - SHEET.r - 2, y1 + SHEET.r + 1.5);
+      ctx.save(); ctx.strokeStyle = '#f59e0b'; ctx.setLineDash([6, 4]); ctx.strokeRect(Math.min(a1, a2), Math.min(b1, b2), Math.abs(a2 - a1), Math.abs(b2 - b1)); ctx.restore();
     }
     if (a < 0) {
       const [x, y] = bubbleCenter(q, 0), [u, v] = scan.map(x + 6, y);
