@@ -1,9 +1,10 @@
 // لوحة التحكم: واجهة مختلفة لكل دور (طالب، معلم، مدرسة، مدير النظام)
-import { auth, configured, db, F, onUser, logout, errorText, createAccount, changePassword, USER_DOMAIN, usernameOf } from './fb.js?v=202612031938';
-import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, WHATSAPP, planState, LINK_DAYS, newLinkCode, linkChild } from './ui.js?v=202612031938';
-import { pickQuestions, availableCount } from './exam-common.js?v=202612031938';
-import { readNoorFile, nameKey } from './noor.js?v=202612031938';
-import { advisorPanel } from './advisor.js?v=202612031938';
+import { auth, configured, db, F, onUser, logout, errorText, createAccount, changePassword, USER_DOMAIN, usernameOf } from './fb.js?v=202612031956';
+import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, WHATSAPP, planState, LINK_DAYS, newLinkCode, linkChild } from './ui.js?v=202612031956';
+import { pickQuestions, availableCount } from './exam-common.js?v=202612031956';
+import { readNoorFile, nameKey } from './noor.js?v=202612031956';
+import { advisorPanel } from './advisor.js?v=202612031956';
+import { commandRoom } from './command-room.js?v=202612031956';
 const getToken = () => auth.currentUser.getIdToken();
 
 const BANK = window.NAFES_BANK || {};
@@ -972,6 +973,10 @@ async function schoolView(me) {
     show(
       h('div', { class: 'dash__head' },
         h('div', null, h('h1', null, me.schoolName), h('p', { class: 'muted' }, `${me.city || ''} · ${me.stage || ''} · المسؤول: ${me.name}`))),
+      commandRoom({ me, members, results, tests: tests || [], onReport: report,
+        onOpenAdvisor: (s, g) => { const a = document.querySelector('.advisor'); if (!a) return; const sj = a.querySelector('#advSubject'), gr = a.querySelector('#advGrade');
+          sj.value = s; sj.dispatchEvent(new Event('change')); gr.value = String(g); gr.dispatchEvent(new Event('change')); a.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
+        scrollTo: k => { const t = [...document.querySelectorAll('.panel h2')].find(x => k === 'teachers' && /المعلمون وربطهم/.test(x.textContent)); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }),
       subscriptionPanel(schoolDoc, students.length, render),
       statCards([['👩‍🏫', 'المعلمون', teachers.length], ['🎒', 'الطلاب', students.length], ['🗂', 'الاختبارات المنشأة', tests ? tests.length : 0],
         ['📝', 'النتائج المصحّحة', results.length], ['📊', 'متوسط النتائج', pctText(avg(results))], ['⏳', 'طلبات معلّقة', pending.length]]),
