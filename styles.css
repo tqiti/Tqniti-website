@@ -1045,3 +1045,25 @@ p { margin-bottom: .6em; }
 .batch-tbl select { padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; max-width: 220px; }
 .batch-tbl .thumb { width: 46px; height: 60px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); background: #fff; }
 .batch-done { margin-top: 12px; }
+
+/* ---------- المستشار التربوي الذكي ---------- */
+.advisor { border-color: color-mix(in srgb, var(--gold) 55%, var(--border)); background: linear-gradient(180deg, color-mix(in srgb, var(--gold) 6%, var(--card)), var(--card) 160px); }
+.advisor__bar { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+.advisor__bar select { padding: 7px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--text); font: inherit; }
+.advisor h3 { margin: 22px 0 10px; font-size: 1.12rem; }
+.advisor__sum { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.advisor__sum > div { background: var(--bg-alt); border-radius: 12px; padding: 12px 14px; display: grid; gap: 2px; }
+.advisor__sum b { font-size: 1.25rem; }
+.advisor__sum span { color: var(--muted); font-size: .88rem; }
+.advisor__cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.advisor__card { border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; background: var(--card); display: grid; gap: 6px; align-content: start; }
+.advisor__card-head { display: flex; justify-content: space-between; gap: 10px; align-items: start; }
+.advisor__card p { margin: 0; line-height: 1.8; }
+.advisor__ev { font-size: .95rem; }
+.advisor__acts { padding-inline-start: 22px; display: grid; gap: 12px; }
+.advisor__acts p { margin: 4px 0 6px; color: var(--muted); }
+.advisor__ai { margin-top: 22px; padding-top: 16px; border-top: 1px dashed var(--border); display: grid; gap: 10px; justify-items: start; }
+.advisor__ai-out { width: 100%; display: grid; gap: 10px; }
+.advisor__plan summary { cursor: pointer; font-weight: 700; color: var(--primary); padding: 6px 0; }
+@media (max-width: 760px) { .advisor__sum { grid-template-columns: 1fr 1fr; } .advisor__cards { grid-template-columns: 1fr; } }
+.advisor__card-head .badge { white-space: nowrap; flex: none; }

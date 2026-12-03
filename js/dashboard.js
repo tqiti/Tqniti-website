@@ -1,8 +1,10 @@
 // لوحة التحكم: واجهة مختلفة لكل دور (طالب، معلم، مدرسة، مدير النظام)
-import { configured, db, F, onUser, logout, errorText, createAccount, changePassword, USER_DOMAIN, usernameOf } from './fb.js?v=202612031920';
-import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, WHATSAPP, planState, LINK_DAYS, newLinkCode, linkChild } from './ui.js?v=202612031920';
-import { pickQuestions, availableCount } from './exam-common.js?v=202612031920';
-import { readNoorFile, nameKey } from './noor.js?v=202612031920';
+import { auth, configured, db, F, onUser, logout, errorText, createAccount, changePassword, USER_DOMAIN, usernameOf } from './fb.js?v=202612031938';
+import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, WHATSAPP, planState, LINK_DAYS, newLinkCode, linkChild } from './ui.js?v=202612031938';
+import { pickQuestions, availableCount } from './exam-common.js?v=202612031938';
+import { readNoorFile, nameKey } from './noor.js?v=202612031938';
+import { advisorPanel } from './advisor.js?v=202612031938';
+const getToken = () => auth.currentUser.getIdToken();
 
 const BANK = window.NAFES_BANK || {};
 const dN = n => countAr(n, ['يوم', 'يومان', 'أيام', 'يوماً']);
@@ -732,6 +734,7 @@ async function teacherView(me) {
       !students.length ? h('div', { class: 'notice' }, h('b', null, 'لا يوجد طلاب مرتبطون بك بعد.'),
         h('p', null, 'تربط إدارة المدرسة طلاب فصولك بحسابك من لوحتها (قسم «المعلمون» ← «ربط الطلاب»)، أو أضف طلابك بنفسك من قسم «إضافة طلابي». لا تظهر لك إلا نتائج طلابك.')) : null,
       tp ? tp.node : null,
+      advisorPanel({ scope: 'teacher', me, results: myResults, students, tests: tests || [], schoolName: me.schoolName, onRemedial: tp ? tp.prefill : null, getToken }),
       skillsPanel(myResults, students, { title: 'المهارات التي يحتاج طلابي إلى تحسينها', onRemedial: tp ? tp.prefill : null, onReport: report, schoolName: me.schoolName }),
       addPanel,
       creds && creds.length ? credsPanel(creds, me.schoolName, 'كلمات المرور الأولية لطلابك. تختفي كلمة المرور من هنا عندما يغيّرها الطالب.') : null,
@@ -977,6 +980,7 @@ async function schoolView(me) {
         ['البريد', m => h('span', { dir: 'ltr' }, m.email)], ['التاريخ', m => dateText(m.createdAt)], ['الإجراء', m => statusActions(m, render)]
       ], pending)) : null,
       tp ? tp.node : rulesNotice('إنشاء اختبارات المدرسة وتصحيحها'),
+      advisorPanel({ scope: 'school', me, results, students, teachers, tests: tests || [], schoolName: me.schoolName, onRemedial: tp ? tp.prefill : null, getToken }),
       skillsPanel(results, students, { title: 'المهارات التي تحتاج إلى تحسين في المدرسة', onRemedial: tp ? tp.prefill : null, onReport: report, schoolName: me.schoolName }),
       tests ? teachersPanel(teachers, students, tests, results) : null,
       tests ? schoolTestsPanel(tests, results, me) : null,

@@ -1,0 +1,19 @@
+# خادم المستشار التربوي الذكي — Cloudflare Worker
+name = "meyar-ai-advisor"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+FIREBASE_PROJECT_ID = "enjaz-nafes-f4341"
+ALLOWED_ORIGINS = "https://meyar-edu.com,https://www.meyar-edu.com,https://tqiti.github.io"
+DAILY_LIMIT = "20"
+
+# المفتاح السري يُضاف بالأمر (لا يُكتب هنا أبداً):
+#   npx wrangler secret put ANTHROPIC_API_KEY
+
+# حد يومي لكل مستخدم (اختياري): أنشئ مساحة KV ثم أزل علامة التعليق
+#   npx wrangler kv namespace create RATE
+# [[kv_namespaces]]
+# binding = "RATE"
+# id = "ضع-المعرّف-هنا"
