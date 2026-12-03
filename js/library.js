@@ -1,9 +1,9 @@
 // مكتبة معيار التفوق التعليمية: مذكرات المعايير، وأوراق العمل، والحقائب التدريبية،
 // والاختبارات التشخيصية، والألعاب التعليمية، ونماذج خطط تحسين نواتج التعلم.
 // كل المحتوى يُولَّد في المتصفح من بنك الأسئلة، فلا يحتاج تسجيل دخول ولا خادماً.
-import { h, fmt, qN, GRADES, SUBJECTS } from './ui.js?v=202612031847';
-import { questionMap, pickQuestions, renderQuestions, answerKeyTable, LETTERS } from './exam-common.js?v=202612031847';
-import { NOTES, KITS, ACTIONS } from './library-content.js?v=202612031847';
+import { h, fmt, qN, GRADES, SUBJECTS } from './ui.js?v=202612031902';
+import { questionMap, pickQuestions, renderQuestions, answerKeyTable, LETTERS } from './exam-common.js?v=202612031902';
+import { NOTES, KITS, ACTIONS } from './library-content.js?v=202612031902';
 
 const BANK = window.NAFES_BANK || {};
 const app = document.getElementById('app');

@@ -1,0 +1,51 @@
+/* خطوط منصة معيار التفوق — مستضافة محلياً بصيغة WOFF2
+   الخط الأساسي: AL-Mohanad (المهند) بنسختيه العادية والعريضة.
+   - يُستخدم أولاً من جهاز الزائر إن كان مثبتاً عنده (local).
+   - ملفات الموقع نفسه تُضاف بعد الحصول على ترخيص الاستخدام التجاري والتضمين:
+     python3 tools/add-mohanad.py <Regular.ttf> <Bold.ttf>
+     فيحوّلها الأداة إلى WOFF2 في هذا المجلد ويفعّل السطرين المعلّمين MOHANAD-URL أدناه.
+   الخط الاحتياطي: IBM Plex Sans Arabic (رخصة SIL Open Font 1.1، تسمح بالاستخدام التجاري والتضمين؛ انظر IBM-Plex-OFL.txt). */
+
+@font-face {
+  font-family: "AL-Mohanad";
+  src: local("AL-Mohanad"), local("AL-Mohanad Regular"), local("AL-Mohanad-Regular"), local("AlMohanad")
+    /* MOHANAD-URL-400 */;
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "AL-Mohanad";
+  src: local("AL-Mohanad Bold"), local("AL-Mohanad-Bold"), local("AlMohanad-Bold")
+    /* MOHANAD-URL-700 */;
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* IBM Plex Sans Arabic — الحروف العربية */
+@font-face {
+  font-family: "IBM Plex Sans Arabic";
+  src: url("plex-arabic-ar-400.woff2") format("woff2");
+  font-weight: 400; font-style: normal; font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC;
+}
+@font-face {
+  font-family: "IBM Plex Sans Arabic";
+  src: url("plex-arabic-ar-700.woff2") format("woff2");
+  font-weight: 700; font-style: normal; font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC;
+}
+/* IBM Plex Sans Arabic — الحروف اللاتينية والأرقام والرموز */
+@font-face {
+  font-family: "IBM Plex Sans Arabic";
+  src: url("plex-arabic-lat-400.woff2") format("woff2");
+  font-weight: 400; font-style: normal; font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "IBM Plex Sans Arabic";
+  src: url("plex-arabic-lat-700.woff2") format("woff2");
+  font-weight: 700; font-style: normal; font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}

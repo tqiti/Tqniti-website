@@ -6,10 +6,9 @@
   <title>إنشاء حساب | معيار التفوق</title>
   <meta name="theme-color" content="#0a2142">
   <link rel="icon" href="assets/logo-mark.svg" type="image/svg+xml">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Almarai:wght@300;400;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=202612031847">
+  <link rel="preload" href="assets/fonts/plex-arabic-ar-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/fonts/fonts.css?v=202612031902">
+  <link rel="stylesheet" href="styles.css?v=202612031902">
 </head>
 <body class="page-auth">
   <header class="nav">
@@ -89,8 +88,8 @@
   </main>
 
   <script type="module">
-    import { configured, auth, db, A, F, errorText } from './js/fb.js?v=202612031847';
-    import { h, setMsg, notConfiguredBox, STAGES, PLANS, PAID_PLANS, linkChild } from './js/ui.js?v=202612031847';
+    import { configured, auth, db, A, F, errorText } from './js/fb.js?v=202612031902';
+    import { h, setMsg, notConfiguredBox, STAGES, PLANS, PAID_PLANS, linkChild } from './js/ui.js?v=202612031902';
 
     const form = document.getElementById('regForm');
     const msg = document.getElementById('msg');

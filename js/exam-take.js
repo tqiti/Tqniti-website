@@ -1,7 +1,7 @@
 // صفحة حل الاختبار للطالب: تُعرض الأسئلة كلها، ويُصحَّح الاختبار آلياً عند التسليم مرة واحدة فقط.
-import { configured, db, F, onUser, errorText } from './fb.js?v=202612031847';
-import { h, fmt, qN, SUBJECTS, GRADES, notConfiguredBox } from './ui.js?v=202612031847';
-import { renderQuestions, gradeAnswers } from './exam-common.js?v=202612031847';
+import { configured, db, F, onUser, errorText } from './fb.js?v=202612031902';
+import { h, fmt, qN, SUBJECTS, GRADES, notConfiguredBox } from './ui.js?v=202612031902';
+import { renderQuestions, gradeAnswers } from './exam-common.js?v=202612031902';
 
 const app = document.getElementById('app');
 const show = (...n) => app.replaceChildren(...n.filter(Boolean));
