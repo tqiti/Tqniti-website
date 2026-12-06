@@ -7,8 +7,8 @@
   <meta name="theme-color" content="#0a2142">
   <link rel="icon" href="assets/logo-mark.svg" type="image/svg+xml">
   <link rel="preload" href="assets/fonts/plex-arabic-ar-400.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="assets/fonts/fonts.css?v=202612061856">
-  <link rel="stylesheet" href="styles.css?v=202612061856">
+  <link rel="stylesheet" href="assets/fonts/fonts.css?v=202612061920">
+  <link rel="stylesheet" href="styles.css?v=202612061920">
 </head>
 <body class="page-auth">
   <header class="nav">
@@ -64,6 +64,8 @@
             <option value="reading">القراءة (لغتي)</option>
             <option value="science">العلوم</option>
           </select></label>
+          <label>اسم المدرسة التي تدرّس فيها (اختياري)<input type="text" name="teacherSchool" maxlength="120" autocomplete="organization"></label>
+          <small class="hint">يظهر في ترويسة اختباراتك وتقارير طلابك. ربط حسابك بالمدرسة نفسها اختياري ويتم لاحقاً برمز الانضمام.</small>
         </div>
 
         <div class="form__row">
@@ -83,15 +85,15 @@
   </main>
 
   <script type="module">
-    import { configured, auth, db, A, F, errorText } from './js/fb.js?v=202612061856';
-    import { h, setMsg, notConfiguredBox, STAGES, PLANS, PAID_PLANS, linkChild } from './js/ui.js?v=202612061856';
+    import { configured, auth, db, A, F, errorText } from './js/fb.js?v=202612061920';
+    import { h, setMsg, notConfiguredBox, STAGES, PLANS, PAID_PLANS, TRIAL_DAYS, linkChild } from './js/ui.js?v=202612061920';
 
     const form = document.getElementById('regForm');
     const msg = document.getElementById('msg');
     const NOTES = {
       student: 'يُفعَّل حساب الطالب مباشرة. إذا أرادت مدرستك ضمّك إليها فأعطها «رمز الانضمام» من لوحة التحكم.',
       parent: 'يُفعَّل حساب ولي الأمر مباشرة. تربط حسابك بابنك برمز يُنشئه من حسابه، فتتابع نتائجه ومستواه والمهارات التي يحتاج إلى دعمك فيها.',
-      teacher: 'بعد التسجيل تجد في لوحة التحكم «رمز الانضمام»؛ أعطه لإدارة مدرستك لتربطك بها ويُفعَّل حسابك.',
+      teacher: 'يُفعَّل حساب المعلم مباشرة بتجربة مجانية ٧ أيام: أضف طلابك، وأنشئ الاختبارات واطبعها وصحّحها، وتابع تحليلهم. ربط حسابك بمدرستك اختياري.',
       school: 'يُفعَّل حساب المدرسة بعد مراجعته من إدارة المنصة.'
     };
     let role = new URLSearchParams(location.search).get('role');
@@ -146,9 +148,9 @@
           const uid = cred.user.uid;
           const profile = {
             name: v('name'), email: cred.user.email, phone: v('phone'), role,
-            status: role === 'student' || role === 'parent' ? 'active' : 'pending',
+            status: role === 'school' ? 'pending' : 'active',
             schoolId: '',
-            schoolName: role === 'school' ? v('schoolName') : '',
+            schoolName: role === 'school' ? v('schoolName') : role === 'teacher' ? v('teacherSchool') : '',
             grade: role === 'student' ? Number(form.grade.value) : 0,
             subject: role === 'teacher' ? form.subject.value : '',
             city: role === 'school' ? v('city') : '',
@@ -157,6 +159,13 @@
           };
           const batch = F.writeBatch(db);
           batch.set(F.doc(db, 'users', uid), profile);
+          if (role === 'teacher') {
+            // مساحة المعلم المستقل: تجربة مجانية تُجدَّد لاحقاً بباقة المعلم
+            batch.set(F.doc(db, 'schools', uid), {
+              name: profile.schoolName || profile.name, city: '', stage: '', kind: 'teacher', status: 'active',
+              plan: 'trial', planUntil: F.Timestamp.fromDate(new Date(Date.now() + TRIAL_DAYS * 864e5)), requestedPlan: 'teacher', createdAt: F.serverTimestamp()
+            });
+          }
           if (role === 'school') {
             batch.set(F.doc(db, 'schools', uid), {
               name: profile.schoolName, city: profile.city, stage: profile.stage,

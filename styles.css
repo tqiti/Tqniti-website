@@ -1148,3 +1148,5 @@ button.cr__tile:hover { border-color: var(--gold); transform: translateY(-2px); 
 .cf__actions { flex-wrap: wrap; }
 .cf .stat-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (max-width: 560px) { .cf .stat-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cf .stat-card { padding: 12px; gap: 10px; } }
+.join-opt > summary { cursor: pointer; list-style-position: inside; }
+.join-opt > .panel { border: 0; box-shadow: none; padding: 0; }

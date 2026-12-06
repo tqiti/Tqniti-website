@@ -1,10 +1,10 @@
 // لوحة التحكم: واجهة مختلفة لكل دور (طالب، معلم، مدرسة، مدير النظام)
-import { auth, configured, db, F, onUser, logout, errorText, createAccount, changePassword, USER_DOMAIN, usernameOf } from './fb.js?v=202612061856';
-import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, WHATSAPP, planState, LINK_DAYS, newLinkCode, normCode, linkChild } from './ui.js?v=202612061856';
-import { pickQuestions, availableCount } from './exam-common.js?v=202612061856';
-import { readNoorFile, nameKey } from './noor.js?v=202612061856';
-import { advisorPanel } from './advisor.js?v=202612061856';
-import { commandRoom } from './command-room.js?v=202612061856';
+import { auth, configured, db, F, onUser, logout, errorText, createAccount, changePassword, USER_DOMAIN, usernameOf } from './fb.js?v=202612061920';
+import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, WHATSAPP, planState, LINK_DAYS, newLinkCode, normCode, linkChild } from './ui.js?v=202612061920';
+import { pickQuestions, availableCount } from './exam-common.js?v=202612061920';
+import { readNoorFile, nameKey } from './noor.js?v=202612061920';
+import { advisorPanel } from './advisor.js?v=202612061920';
+import { commandRoom } from './command-room.js?v=202612061920';
 const getToken = () => auth.currentUser.getIdToken();
 
 const BANK = window.NAFES_BANK || {};
@@ -49,11 +49,11 @@ function planBlock(ps, studentsCount = 0, adding = 0) {
   return null;
 }
 
-function subscriptionPanel(school, studentsCount, onChange) {
+function subscriptionPanel(school, studentsCount, onChange, defPlan = 'school') {
   const ps = planState(school);
   const usage = ps.limit === Infinity ? null : Math.min(100, Math.round(studentsCount / ps.limit * 100));
   const pick = h('select', { id: 'planReq', 'aria-label': 'الباقة المطلوبة' },
-    PAID_PLANS.map(k => h('option', { value: k, selected: k === (ps.requested || (ps.plan === 'trial' ? 'school' : ps.plan)) }, `${PLANS[k].name} — ${PLANS[k].price}`)));
+    PAID_PLANS.map(k => h('option', { value: k, selected: k === (ps.requested || (ps.plan === 'trial' ? defPlan : ps.plan)) }, `${PLANS[k].name} — ${PLANS[k].price}`)));
   const msg = h('p', { class: 'form__msg', role: 'status', 'aria-live': 'polite' });
   const ask = h('button', { type: 'button', class: 'btn btn--xs btn--primary' }, ps.requested ? 'تحديث الطلب' : 'طلب الباقة');
   ask.addEventListener('click', async () => {
@@ -247,7 +247,7 @@ async function joinCodePanel(me) {
     });
     box.replaceChildren(
       h('p', { class: 'muted' }, me.role === 'teacher'
-        ? 'أعطِ هذا الرمز لإدارة مدرستك؛ تدخله في لوحتها فتربطك بالمدرسة ويُفعَّل حسابك، ثم تربطك بطلابك. الرمز صالح ٧ أيام.'
+        ? 'أعطِ هذا الرمز لإدارة مدرستك؛ تدخله في لوحتها فتربطك بالمدرسة. الرمز صالح ٧ أيام.'
         : 'إذا طلبت مدرستك ضمّك إليها فأعطها هذا الرمز؛ تدخله في لوحتها فيتابع معلموك نتائجك. الرمز صالح ٧ أيام.'),
       live ? h('div', { class: 'link-code' }, h('code', { dir: 'ltr', id: 'joinCode' }, live.id.replace(/(.{4})/, '$1-')), h('small', { class: 'muted' }, `صالح حتى ${dateText(live.expiresAt)}`)) : null,
       h('div', { class: 'add-form__actions' }, gen));
@@ -530,7 +530,7 @@ function printReport(content) {
 function testsPanel(me, students, tests, results, onChange, { title: panelTitle = 'اختباراتي', teachers = [], locked = null } = {}) {
   const B = window.NAFES_BANK || {};
   const isSchool = me.role === 'school';
-  const schoolId = isSchool ? me.uid : me.schoolId;
+  const schoolId = isSchool ? me.uid : (me.schoolId || me.uid);
   const teacherPick = isSchool && teachers.length ? h('select', { id: 'tTeacher' },
     h('option', { value: '' }, 'كل طلاب الصف'), ...teachers.map(t => h('option', { value: t.id }, `طلاب ${t.name}`))) : null;
   const opt = (v, t, sel) => h('option', { value: String(v), selected: !!sel }, t);
@@ -863,7 +863,9 @@ const openAdvisorGrade = g => {
 };
 
 async function teacherView(me) {
-  const sid = me.schoolId;
+  // المعلم المستقل يعمل في مساحته الخاصة (معرّفها معرّف حسابه)، والمرتبط بمدرسة يعمل في مساحتها
+  const solo = !me.schoolId;
+  const sid = me.schoolId || me.uid;
   // طلاب المعلم فقط: من ربطتهم المدرسة به، ومن أنشأ حساباتهم بنفسه
   const [linked, created, tests] = await Promise.all([
     list(F.query(col('users'), F.where('role', '==', 'student'), F.where('teacherIds', 'array-contains', me.uid))).catch(e => { console.warn('linked students unavailable', e); return []; }),
@@ -883,14 +885,17 @@ async function teacherView(me) {
   results.sort(byDateDesc);
   if (tests) tests.sort(byDateDesc);
   const schoolSnap = await F.getDoc(F.doc(db, 'schools', sid)).catch(() => null);
+  const wsDoc = { id: sid, ...(schoolSnap && schoolSnap.exists() ? schoolSnap.data() : {}) };
   const plan = planState(schoolSnap && schoolSnap.exists() ? schoolSnap.data() : null);
   const ready = tests !== null && creds !== null;
-  const ctx = { schoolId: sid, schoolName: me.schoolName, city: me.city || '', createdBy: me.uid, teacherId: me.uid };
-  const addPanel = ready ? addAccountsPanel(ctx, { allowTeachers: false, guard: (r, n) => planBlock(plan, students.length, n), existing: () => students.map(x => x.name) }, made => {
+  const joinPanel = solo ? await joinCodePanel(me) : null;
+  const block = (...a) => { const m = planBlock(...a); return m && solo ? m.replace('اشتراك المدرسة', 'اشتراكك') : m; };
+  const ctx = { schoolId: sid, schoolName: me.schoolName || '', city: me.city || '', createdBy: me.uid, teacherId: me.uid };
+  const addPanel = ready ? addAccountsPanel(ctx, { allowTeachers: false, guard: (r, n) => block(plan, students.length, n), existing: () => students.map(x => x.name) }, made => {
     made.forEach(({ user, cred }) => { students.push(user); creds.unshift(cred); });
     render();
   }) : rulesNotice('إضافة طلابي وإنشاء الاختبارات');
-  const tp = ready ? testsPanel(me, students, tests, results, () => render(), { locked: planBlock(plan) }) : null;
+  const tp = ready ? testsPanel(me, students, tests, results, () => render(), { locked: block(plan) }) : null;
   const report = st => reportDialog(st, results.filter(r => r.uid === st.id), tests || [], me.schoolName);
 
   const render = () => {
@@ -900,12 +905,14 @@ async function teacherView(me) {
     if (tp) tp.refreshList();
     show(
       h('div', { class: 'dash__head' },
-        h('div', null, h('h1', null, `أهلاً ${me.name} 👋`), h('p', { class: 'muted' }, `معلم ${SUBJECTS[me.subject] || ''} · ${me.schoolName}`))),
-      plan.set && (!plan.active || (plan.days != null && plan.days <= 7)) ? h('div', { class: 'notice notice--warn' }, h('b', null, plan.active ? `اشتراك المدرسة ينتهي خلال ${dN(plan.days)}.` : 'انتهى اشتراك المدرسة.'), h('p', null, 'تواصل مع إدارة مدرستك لتجديد الباقة.')) : null,
+        h('div', null, h('h1', null, `أهلاً ${me.name} 👋`), h('p', { class: 'muted' }, `معلم ${SUBJECTS[me.subject] || ''} · ${me.schoolName || 'معلم مستقل'}`))),
+      solo ? subscriptionPanel(wsDoc, students.length, () => location.reload(), 'teacher') : null,
+      !solo && plan.set && (!plan.active || (plan.days != null && plan.days <= 7)) ? h('div', { class: 'notice notice--warn' }, h('b', null, plan.active ? `اشتراك المدرسة ينتهي خلال ${dN(plan.days)}.` : 'انتهى اشتراك المدرسة.'), h('p', null, 'تواصل مع إدارة مدرستك لتجديد الباقة.')) : null,
       statCards([['🎒', 'طلابي', students.length], ['🗂', 'اختباراتي', tests ? tests.length : 0], ['📝', 'نتائج طلابي', myResults.length],
         ['📊', 'متوسط طلابي', pctText(avg(myResults))]]),
       !students.length ? h('div', { class: 'notice' }, h('b', null, 'لا يوجد طلاب مرتبطون بك بعد.'),
-        h('p', null, 'تربط إدارة المدرسة طلاب فصولك بحسابك من لوحتها (قسم «المعلمون» ← «ربط الطلاب»)، أو أضف طلابك بنفسك من قسم «إضافة طلابي». لا تظهر لك إلا نتائج طلابك.')) : null,
+        h('p', null, solo ? 'أضف طلابك من قسم «إضافة طلابي» أو استوردهم من ملف نور، ثم أنشئ لهم الاختبارات. تطبع لكل طالب بطاقة دخول باسم مستخدم وكلمة مرور.'
+          : 'تربط إدارة المدرسة طلاب فصولك بحسابك من لوحتها (قسم «المعلمون» ← «ربط الطلاب»)، أو أضف طلابك بنفسك من قسم «إضافة طلابي». لا تظهر لك إلا نتائج طلابك.')) : null,
       classFilePanel({ me, students, results: myResults, tests: tests || [], onRemedial: tp ? tp.prefill : null, onReport: report, onAdvisor: openAdvisorGrade }),
       tp ? tp.node : null,
       advisorPanel({ scope: 'teacher', me, results: myResults, students, tests: tests || [], schoolName: me.schoolName, onRemedial: tp ? tp.prefill : null, getToken }),
@@ -920,7 +927,10 @@ async function teacherView(me) {
       ], rows, 'لا يوجد طلاب مرتبطون بك بعد.')),
       panel('أداء طلابي حسب المعايير', null, subjectReport(myResults)),
       panel('أحدث نتائج طلابي', h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: () => resultsCSV(myResults) }, 'تصدير CSV'),
-        resultsTable(myResults.slice(0, 50))));
+        resultsTable(myResults.slice(0, 50))),
+      joinPanel ? h('details', { class: 'panel join-opt' }, h('summary', null, h('b', null, '🏫 ربط حسابك بمدرستك (اختياري)')),
+        h('p', { class: 'muted' }, 'إذا اشتركت مدرستك في المنصة فيمكنها ضمّك إليها: تتابع الإدارة نتائج طلابك، وتعمل باشتراك المدرسة. طلابك الحاليون يبقون معك.'),
+        joinPanel) : null);
   };
   render();
 }
@@ -1282,7 +1292,7 @@ async function adminView(me) {
           ], subs, 'لم تُفعَّل أي باقة بعد. الباقة تبدأ تلقائياً بالتجربة المجانية عند قبول المدرسة.')),
         panel('الأداء العام حسب المعايير', null, subjectReport(results)),
         panel('ترتيب المدارس', null, table([
-          ['المدرسة', s => s.name], ['المدينة', s => s.city || '—'], ['المعلمون', s => fmt(s.teachers)], ['الطلاب', s => fmt(s.students)],
+          ['المدرسة', s => s.kind === 'teacher' ? h('span', null, s.name, ' ', h('span', { class: 'badge badge--mid' }, 'معلم مستقل')) : s.name], ['المدينة', s => s.city || '—'], ['المعلمون', s => fmt(s.teachers)], ['الطلاب', s => fmt(s.students)],
           ['الاختبارات', s => fmt(s.tests)], ['المتوسط', s => pctText(s.avg)], ['الحالة', s => badge(s.status)]
         ], perSchool, 'لا توجد مدارس مسجّلة بعد.'))
       ];
@@ -1414,7 +1424,7 @@ if (!configured) {
       return show(message('⚠️', 'لم يكتمل إنشاء حسابك',
         'تم إنشاء حساب الدخول لكن تعذّر حفظ بياناتك. تواصل مع إدارة المنصة لإكمال التسجيل.'));
     }
-    if (me.role === 'teacher' && !me.schoolId && me.status !== 'suspended') {
+    if (me.role === 'teacher' && !me.schoolId && me.status === 'pending') {
       return show(message('🏫', 'اربط حسابك بمدرستك',
         'أنشئ «رمز الانضمام» وأعطه لإدارة مدرستك؛ تدخله في لوحتها فيُفعَّل حسابك وتربطك بطلابك. يمكنك في الأثناء التدرّب على الاختبارات المحاكية.',
         h('a', { class: 'btn btn--ghost', href: 'index.html#practice' }, 'تدرّب الآن')), await joinCodePanel(me));

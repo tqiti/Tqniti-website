@@ -13,12 +13,17 @@ service cloud.firestore {
     function isAdmin() { return isRole('admin'); }
     function activeSchool(sid) {
       return exists(/databases/$(database)/documents/schools/$(sid))
-        && get(/databases/$(database)/documents/schools/$(sid)).data.status == 'active';
+        && get(/databases/$(database)/documents/schools/$(sid)).data.status == 'active'
+        && get(/databases/$(database)/documents/schools/$(sid)).data.get('kind', 'school') == 'school';
     }
+    // مساحة المستخدم: المدرسة نفسها، أو مدرسة المعلم، أو مساحة المعلم المستقل (معرّفه)
+    function mySchool() { return (me().role == 'school' || (me().role == 'teacher' && me().schoolId == '')) ? request.auth.uid : me().schoolId; }
     function changedOnly(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
     // اشتراك المدرسة: المدرسة بلا باقة تعمل دون قيود، والمدرسة ذات الباقة تعمل حتى تاريخ انتهائها
+    // مساحة المعلم المستقل (غير المرتبط بمدرسة) مستندها schools/{معرّف المعلم}
     function planOk(sid) {
-      return !('plan' in get(/databases/$(database)/documents/schools/$(sid)).data)
+      return !exists(/databases/$(database)/documents/schools/$(sid))
+        || !('plan' in get(/databases/$(database)/documents/schools/$(sid)).data)
         || get(/databases/$(database)/documents/schools/$(sid)).data.planUntil > request.time;
     }
     // ولي الأمر مرتبط بابنه عبر مستند parentLinks/{ولي الأمر}_{الطالب}
@@ -48,7 +53,7 @@ service cloud.firestore {
           (request.resource.data.role == 'student' && request.resource.data.status == 'active'
             && request.resource.data.grade in [3, 6, 9]
             && (request.resource.data.schoolId == '' || activeSchool(request.resource.data.schoolId)))
-          || (request.resource.data.role == 'teacher' && request.resource.data.status == 'pending'
+          || (request.resource.data.role == 'teacher' && request.resource.data.status == 'active'
             && request.resource.data.subject in ['math', 'reading', 'science']
             && request.resource.data.schoolId == '')
           || (request.resource.data.role == 'school' && request.resource.data.status == 'pending'
@@ -74,12 +79,12 @@ service cloud.firestore {
         );
 
       // المعلم المفعّل ينشئ حسابات طلاب مفعّلة في مدرسته، مرتبطة به
-      allow create: if isRole('teacher') && me().schoolId != '' && planOk(me().schoolId)
+      allow create: if isRole('teacher') && planOk(mySchool())
         && request.resource.data.keys().hasOnly(['name', 'email', 'phone', 'role', 'status', 'schoolId', 'schoolName', 'grade', 'subject', 'city', 'stage', 'username', 'createdBy', 'teacherId', 'teacherIds', 'createdAt'])
         && request.resource.data.get('teacherIds', [request.auth.uid]) == [request.auth.uid]
         && request.resource.data.role == 'student'
         && request.resource.data.status == 'active'
-        && request.resource.data.schoolId == me().schoolId
+        && request.resource.data.schoolId == mySchool()
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.teacherId == request.auth.uid
         && request.resource.data.createdAt == request.time
@@ -125,10 +130,22 @@ service cloud.firestore {
         && (!('requestedPlan' in request.resource.data) || request.resource.data.requestedPlan in planKeys())
         && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 120
         && request.resource.data.createdAt == request.time;
+      // المعلم المستقل: مساحة خاصة بتجربة مجانية ٧ أيام تُنشأ مع حسابه
+      allow create: if signedIn() && request.auth.uid == sid
+        && request.resource.data.keys().hasOnly(['name', 'city', 'stage', 'status', 'kind', 'plan', 'planUntil', 'requestedPlan', 'createdAt'])
+        && request.resource.data.kind == 'teacher'
+        && request.resource.data.status == 'active'
+        && request.resource.data.plan == 'trial'
+        && request.resource.data.planUntil is timestamp
+        && request.resource.data.planUntil <= request.time + duration.value(7, 'd') + duration.value(1, 'h')
+        && (!('requestedPlan' in request.resource.data) || request.resource.data.requestedPlan in planKeys())
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 120
+        && request.resource.data.createdAt == request.time
+        && getAfter(/databases/$(database)/documents/users/$(sid)).data.role == 'teacher';
       allow update: if (isAdmin() && changedOnly(['status', 'plan', 'planUntil', 'requestedPlan'])
           && (!('plan' in request.resource.data) || (request.resource.data.plan in planKeys() && request.resource.data.planUntil is timestamp)))
         // المدرسة تطلب باقة أو ترقية، والتفعيل من الإدارة
-        || (isRole('school') && request.auth.uid == sid && changedOnly(['requestedPlan'])
+        || ((isRole('school') || isRole('teacher')) && request.auth.uid == sid && changedOnly(['requestedPlan'])
           && request.resource.data.requestedPlan in planKeys().concat(['']));
       allow delete: if isAdmin();
     }
@@ -141,7 +158,7 @@ service cloud.firestore {
       allow create: if isRole('teacher')
         && request.resource.data.keys().hasOnly(['username', 'password', 'name', 'role', 'grade', 'subject', 'schoolId', 'teacherId', 'createdAt'])
         && request.resource.data.teacherId == request.auth.uid
-        && request.resource.data.schoolId == me().schoolId
+        && request.resource.data.schoolId == mySchool()
         && request.resource.data.createdAt == request.time
         && getAfter(/databases/$(database)/documents/users/$(uid)).data.teacherId == request.auth.uid
         && getAfter(/databases/$(database)/documents/users/$(uid)).data.username == request.resource.data.username;
@@ -158,8 +175,7 @@ service cloud.firestore {
 
     // ---------- الاختبارات (ينشئها المعلم أو المدرسة) ----------
     // مدرسة المستخدم: المدرسة نفسها معرّفها هو معرّف حسابها، والمعلم مرتبط بمدرسته
-    function mySchool() { return me().role == 'school' ? request.auth.uid : me().schoolId; }
-    function canOwnTests() { return (isRole('teacher') && me().schoolId != '') || isRole('school'); }
+    function canOwnTests() { return isRole('teacher') || isRole('school'); }
     match /tests/{tid} {
       allow read: if signedIn() && (
         resource.data.ownerId == request.auth.uid
