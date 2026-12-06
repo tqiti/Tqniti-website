@@ -1,11 +1,12 @@
 // مكتبة معيار التفوق التعليمية: مذكرات المعايير، وأوراق العمل، والحقائب التدريبية،
 // والاختبارات التشخيصية، والألعاب التعليمية، ونماذج خطط تحسين نواتج التعلم.
 // كل المحتوى يُولَّد في المتصفح من بنك الأسئلة، فلا يحتاج تسجيل دخول ولا خادماً.
-import { h, fmt, qN, GRADES, SUBJECTS } from './ui.js?v=202612061935';
-import { questionMap, pickQuestions, renderQuestions, answerKeyTable, LETTERS } from './exam-common.js?v=202612061935';
-import { NOTES, KITS, ACTIONS } from './library-content.js?v=202612061935';
+import { h, fmt, qN, GRADES, SUBJECTS } from './ui.js?v=202612062034';
+import { questionMap, pickQuestions, renderQuestions, answerKeyTable, LETTERS } from './exam-common.js?v=202612062034';
+import { NOTES, KITS, ACTIONS } from './library-content.js?v=202612062034';
 
 const BANK = window.NAFES_BANK || {};
+const OC = window.NAFES_OUTCOMES;
 const app = document.getElementById('app');
 const show = (...n) => app.replaceChildren(...n.filter(Boolean));
 const LEVELS = { k: 'معرفة', a: 'تطبيق', r: 'استدلال' };
@@ -15,6 +16,7 @@ const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { c
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* غير متاح */ } } };
 
 const SECTIONS = {
+  outcomes: { icon: '📜', title: 'نواتج التعلم والمهارات', desc: 'نواتج التعلم الرسمية للاختبارات الوطنية ٢٠٢٥ ومؤشراتها لكل صف ومادة، مرتّبة تحت معايير نافس، وجاهزة للطباعة.' },
   notes: { icon: '📘', title: 'مذكرات شرح المعايير', desc: 'شرح كل معيار لكل صف: ما يقيسه، والمهارات المطلوبة، واستراتيجيات الحل، والأخطاء الشائعة، وأمثلة محلولة وتمارين.' },
   worksheets: { icon: '📝', title: 'أوراق العمل', desc: 'ورقة عمل جديدة في كل مرة حسب المادة والصف والمعيار، جاهزة للطباعة مع مفتاح الإجابة.' },
   kits: { icon: '🎒', title: 'الحقائب التدريبية', desc: 'برامج تدريبية جاهزة للمعلمين والطلاب وأولياء الأمور: أهداف وجلسات وأنشطة وتقويم.' },
@@ -91,6 +93,7 @@ function notesView() {
       h('div', { class: 'lib-cols' },
         h('section', { class: 'lib-box' }, h('h3', null, '📌 المهارات المطلوبة في هذا الصف'), h('ul', null, (N.skills[grade] || []).map(t => h('li', null, t)))),
         h('section', { class: 'lib-box' }, h('h3', null, '💡 استراتيجيات الحل'), h('ul', null, N.tips.map(t => h('li', null, t))))),
+      OC && OC.count(subject, grade, domain) ? h('section', { class: 'lib-box lib-box--oc' }, h('h3', null, '📜 مهارات المعيار في نواتج التعلم الرسمية ٢٠٢٥'), OC.render(subject, grade, domain)) : null,
       h('section', { class: 'lib-box lib-box--warn' }, h('h3', null, '⚠️ أخطاء شائعة'), h('ul', null, N.mistakes.map(t => h('li', null, t)))),
       h('section', { class: 'lib-box' }, h('h3', null, '✍️ أمثلة محلولة'), ...examples.map(example)),
       h('section', { class: 'lib-box lib-practice' }, h('h3', null, `🏋️ تدرّب بنفسك (${qN(practice.items.length)})`),
@@ -99,6 +102,36 @@ function notesView() {
   };
   draw();
   show(head('notes'), h('div', { class: 'lib-bar no-print' }, ...p.nodes, printBtn()), doc);
+}
+
+// ---------- نواتج التعلم والمهارات (وثيقة هيئة تقويم التعليم والتدريب ٢٠٢٥) ----------
+function outcomesView(id) {
+  const doc = h('article', { class: 'lib-doc' });
+  const [hs, hg] = (id || '').split('-');
+  const saved = BANK[hs] ? { subject: hs, grade: Number(hg), domain: 'all' } : store.get('lib-outcomes', {});
+  const p = pickers({ saved, onChange: () => draw() });
+  // «كل المعايير» خيار إضافي في قائمة المعيار
+  const dom = p.nodes[2].querySelector('select');
+  const addAll = () => { if (!dom.querySelector('option[value="all"]')) dom.prepend(opt('all', 'كل المعايير', saved.domain === 'all' || !saved.domain)); };
+  addAll(); if (!saved.domain || saved.domain === 'all') dom.value = 'all';
+  p.nodes[0].querySelector('select').addEventListener('change', () => { addAll(); dom.value = 'all'; draw(); });
+  const draw = () => {
+    const { subject, grade, domain } = p.get();
+    store.set('lib-outcomes', { subject, grade, domain });
+    const doms = domain === 'all' ? Object.keys(BANK[subject].domains) : [domain];
+    const total = doms.reduce((n, d) => n + OC.count(subject, grade, d), 0);
+    doc.replaceChildren(
+      docHead(`نواتج التعلم ومهاراتها — ${SUBJECTS[subject]}`, `الصف ${GRADES[grade]} · ${domain === 'all' ? 'كل المعايير' : 'معيار «' + domName(subject, domain) + '»'} · ${fmt(total)} مهارة`),
+      h('p', { class: 'muted lib-oc-note' }, 'المصدر: ', OC.source, '. النواتج محددة لنهاية الصف (غير مقسّمة على الفصول الدراسية)، وكل مهارة مُدرجة تحت معيار نافس الذي يقيسها في الموقع.'),
+      ...doms.map(d => {
+        const n = OC.count(subject, grade, d);
+        return n ? h('section', { class: 'lib-box lib-box--oc', 'data-domain': d },
+          h('h3', null, `🎯 ${domName(subject, d)} `, h('small', { class: 'muted' }, `(${fmt(n)} مهارة)`)),
+          OC.render(subject, grade, d)) : null;
+      }));
+  };
+  draw();
+  show(head('outcomes'), h('div', { class: 'lib-bar no-print' }, ...p.nodes, printBtn()), doc);
 }
 
 // ---------- ٢. أوراق العمل ----------
@@ -371,7 +404,7 @@ function hub() {
 function route() {
   const [k, id] = location.hash.slice(1).split('/');
   window.scrollTo(0, 0);
-  ({ notes: notesView, worksheets: worksheetsView, kits: () => kitsView(id), diagnostic: diagnosticView, games: () => gamesView(id), improve: improveView }[k] || hub)();
+  ({ outcomes: () => outcomesView(id), notes: notesView, worksheets: worksheetsView, kits: () => kitsView(id), diagnostic: diagnosticView, games: () => gamesView(id), improve: improveView }[k] || hub)();
 }
 window.addEventListener('hashchange', route);
 route();

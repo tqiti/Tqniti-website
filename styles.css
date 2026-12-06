@@ -891,6 +891,18 @@ hr.sep { border: 0; border-top: 1px solid var(--border); margin: 12px 0; }
 .lib-box h3 { margin: 0 0 8px; font-size: 1.08rem; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .lib-box ul, .lib-box ol { margin: 0; padding-inline-start: 22px; display: grid; gap: 4px; }
 .lib-box--what { background: color-mix(in srgb, var(--primary) 6%, var(--card)); }
+.lib-box--oc { break-inside: auto; }
+.oc-list { display: grid; gap: 10px; }
+.oc-sub { margin: 8px 0 0; font-size: .95rem; color: var(--primary); }
+.oc-item { border-inline-start: 3px solid color-mix(in srgb, var(--primary) 45%, transparent); padding: 2px 12px 2px 0; break-inside: avoid; }
+.oc-out { margin: 0 0 4px; font-weight: 700; line-height: 1.7; }
+.oc-code { display: inline-block; direction: ltr; unicode-bidi: isolate; font-size: .78rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--primary) 12%, var(--card)); color: var(--primary); }
+.oc-skills { margin: 0; padding-inline-start: 22px; line-height: 1.8; }
+.oc-block { margin: 14px 0; }
+.oc { border: 1px solid var(--border); border-radius: 12px; padding: 8px 12px; margin: 8px 0; background: var(--card); }
+.oc > summary { cursor: pointer; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.oc[open] > summary { margin-bottom: 8px; }
+.lib-oc-note { font-size: .88rem; }
 .lib-box--warn { background: rgba(239,68,68,.05); border-color: rgba(239,68,68,.3); }
 .lib-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .lib-example { border-top: 1px dashed var(--border); padding-top: 10px; margin-top: 10px; display: grid; gap: 4px; }

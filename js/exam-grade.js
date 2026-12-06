@@ -1,8 +1,8 @@
 // صفحة التصحيح الآلي: تصوير ورقة الإجابة وقراءتها، أو إدخال الإجابات يدوياً، ثم حفظ النتيجة في تقرير الطالب.
-import { configured, db, F, onUser, errorText } from './fb.js?v=202612061935';
-import { h, fmt, qN, countAr, SUBJECTS, GRADES, dateText, notConfiguredBox } from './ui.js?v=202612061935';
-import { downloadXLSX } from './noor.js?v=202612061935';
-import { LETTERS, gradeAnswers, correctPos, imageToCanvas, scanSheet, drawScanOverlay, questionMap, readQR, sameTest } from './exam-common.js?v=202612061935';
+import { configured, db, F, onUser, errorText } from './fb.js?v=202612062034';
+import { h, fmt, qN, countAr, SUBJECTS, GRADES, dateText, notConfiguredBox } from './ui.js?v=202612062034';
+import { downloadXLSX } from './noor.js?v=202612062034';
+import { LETTERS, gradeAnswers, correctPos, imageToCanvas, scanSheet, drawScanOverlay, questionMap, readQR, sameTest } from './exam-common.js?v=202612062034';
 
 const app = document.getElementById('app');
 const show = (...n) => app.replaceChildren(...n.filter(Boolean));

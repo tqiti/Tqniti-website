@@ -1,10 +1,10 @@
 // لوحة التحكم: واجهة مختلفة لكل دور (طالب، معلم، مدرسة، مدير النظام)
-import { auth, configured, db, F, onUser, logout, errorText, createAccount, changePassword, USER_DOMAIN, usernameOf } from './fb.js?v=202612061935';
-import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, WHATSAPP, planState, LINK_DAYS, newLinkCode, normCode, linkChild } from './ui.js?v=202612061935';
-import { pickQuestions, availableCount } from './exam-common.js?v=202612061935';
-import { readNoorFile, nameKey } from './noor.js?v=202612061935';
-import { advisorPanel } from './advisor.js?v=202612061935';
-import { commandRoom } from './command-room.js?v=202612061935';
+import { auth, configured, db, F, onUser, logout, errorText, createAccount, changePassword, USER_DOMAIN, usernameOf } from './fb.js?v=202612062034';
+import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, WHATSAPP, planState, LINK_DAYS, newLinkCode, normCode, linkChild } from './ui.js?v=202612062034';
+import { pickQuestions, availableCount } from './exam-common.js?v=202612062034';
+import { readNoorFile, nameKey } from './noor.js?v=202612062034';
+import { advisorPanel } from './advisor.js?v=202612062034';
+import { commandRoom } from './command-room.js?v=202612062034';
 const getToken = () => auth.currentUser.getIdToken();
 
 const BANK = window.NAFES_BANK || {};
@@ -775,6 +775,25 @@ function weakDomains(rs, subject) {
 }
 
 // لوحة «المهارات التي تحتاج إلى تحسين»: الإتقان في كل معيار ومستوى معرفي، والطلاب الذين يحتاجون دعماً
+// مهارات كل معيار حسب وثيقة نواتج التعلم ٢٠٢٥؛ تُفتح المعايير الضعيفة تلقائياً
+function outcomesBlock(s, g, rows) {
+  const OC = window.NAFES_OUTCOMES;
+  if (!OC || !OC.has(s, g) || !rows.length) return null;
+  const sorted = rows.slice().sort((a, b) => a.p - b.p);
+  return h('div', { class: 'oc-block' },
+    h('h3', null, '🧩 مهارات كل معيار (نواتج التعلم ٢٠٢٥)'),
+    h('p', { class: 'muted' }, 'المؤشرات الرسمية التي يقيسها الاختبار الوطني لكل معيار في هذا الصف. المعايير دون ٦٠٪ مفتوحة لتبدأ بها.'),
+    ...sorted.map(r => {
+      const n = OC.count(s, g, r.d);
+      if (!n) return null;
+      const d = h('details', { class: 'oc', open: r.p < 60, 'data-domain': r.d },
+        h('summary', null, h('b', null, domainName(s, r.d)), ' ', pctB(r.p), h('span', { class: 'muted' }, fmt(` · ${n} مهارة`))));
+      d.append(OC.render(s, g, r.d));
+      return d;
+    }),
+    h('a', { class: 'btn btn--xs btn--ghost', href: `library.html#outcomes/${s}-${g}` }, '📜 كل نواتج التعلم للصف (للطباعة)'));
+}
+
 function skillsPanel(results, students, { title = 'المهارات التي تحتاج إلى تحسين', onRemedial, onReport, schoolName = '' } = {}) {
   const subjects = Object.keys(SUBJECTS).filter(s => results.some(r => r.subject === s));
   if (!subjects.length) return panel(title, null, h('p', { class: 'empty' }, 'يظهر التحليل بعد تصحيح أول اختبار.'));
@@ -825,6 +844,7 @@ function skillsPanel(results, students, { title = 'المهارات التي ت�
         ['المستوى', r => levelBadge(r.p)],
         ['', r => onRemedial && r.p < 80 ? h('button', { type: 'button', class: 'btn btn--xs btn--primary', onclick: () => onRemedial({ subject: s, grade: g, domain: r.d, studentIds: r.weak.map(x => x.uid) }) }, '🎯 اختبار علاجي') : '']
       ], rows),
+      outcomesBlock(s, g, rows),
       h('h3', null, 'حسب المستوى المعرفي'),
       bars(Object.keys(LEVELS).filter(k => lev[k]).map(k => [LEVELS[k], lev[k].ok, lev[k].n])),
       h('h3', null, 'طلاب يحتاجون إلى دعم'),
