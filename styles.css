@@ -1150,3 +1150,14 @@ button.cr__tile:hover { border-color: var(--gold); transform: translateY(-2px); 
 @media (max-width: 560px) { .cf .stat-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cf .stat-card { padding: 12px; gap: 10px; } }
 .join-opt > summary { cursor: pointer; list-style-position: inside; }
 .join-opt > .panel { border: 0; box-shadow: none; padding: 0; }
+/* ---------- الفصول ---------- */
+.cf__secs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cf__secs:empty { display: none; }
+.cf__secs .chip { border: 0; cursor: pointer; font: inherit; font-size: .85rem; font-weight: 700; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip__x { border: 0; background: none; color: inherit; cursor: pointer; font: inherit; font-weight: 700; padding: 0 2px; line-height: 1; }
+.sec-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px 14px; }
+.sec-row { display: flex; align-items: center; gap: 8px; }
+.sec-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sec-in { width: 64px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; text-align: center; }
+.panel > .form__msg:empty { display: none; }

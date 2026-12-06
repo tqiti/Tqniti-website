@@ -18,6 +18,8 @@ service cloud.firestore {
     }
     // مساحة المستخدم: المدرسة نفسها، أو مدرسة المعلم، أو مساحة المعلم المستقل (معرّفه)
     function mySchool() { return (me().role == 'school' || (me().role == 'teacher' && me().schoolId == '')) ? request.auth.uid : me().schoolId; }
+    // الفصل (الشعبة) اختياري: نص قصير
+    function validSection() { return request.resource.data.get('section', '') is string && request.resource.data.get('section', '').size() <= 10; }
     function changedOnly(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
     // اشتراك المدرسة: المدرسة بلا باقة تعمل دون قيود، والمدرسة ذات الباقة تعمل حتى تاريخ انتهائها
     // مساحة المعلم المستقل (غير المرتبط بمدرسة) مستندها schools/{معرّف المعلم}
@@ -64,8 +66,9 @@ service cloud.firestore {
 
       // المدرسة المفعّلة تنشئ حسابات مفعّلة لطلابها ومعلميها (اسم مستخدم على النطاق المحجوز)
       allow create: if isRole('school') && planOk(request.auth.uid)
-        && request.resource.data.keys().hasOnly(['name', 'email', 'phone', 'role', 'status', 'schoolId', 'schoolName', 'grade', 'subject', 'city', 'stage', 'username', 'createdBy', 'teacherIds', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['name', 'email', 'phone', 'role', 'status', 'schoolId', 'schoolName', 'grade', 'subject', 'city', 'stage', 'username', 'createdBy', 'teacherIds', 'section', 'createdAt'])
         && request.resource.data.get('teacherIds', []).size() <= 20
+        && validSection()
         && request.resource.data.schoolId == request.auth.uid
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.status == 'active'
@@ -80,8 +83,9 @@ service cloud.firestore {
 
       // المعلم المفعّل ينشئ حسابات طلاب مفعّلة في مدرسته، مرتبطة به
       allow create: if isRole('teacher') && planOk(mySchool())
-        && request.resource.data.keys().hasOnly(['name', 'email', 'phone', 'role', 'status', 'schoolId', 'schoolName', 'grade', 'subject', 'city', 'stage', 'username', 'createdBy', 'teacherId', 'teacherIds', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['name', 'email', 'phone', 'role', 'status', 'schoolId', 'schoolName', 'grade', 'subject', 'city', 'stage', 'username', 'createdBy', 'teacherId', 'teacherIds', 'section', 'createdAt'])
         && request.resource.data.get('teacherIds', [request.auth.uid]) == [request.auth.uid]
+        && validSection()
         && request.resource.data.role == 'student'
         && request.resource.data.status == 'active'
         && request.resource.data.schoolId == mySchool()
@@ -99,7 +103,8 @@ service cloud.firestore {
         // المدرسة: قبول أو إيقاف معلميها وطلابها، وربط كل طالب بمعلميه
         || (isRole('school') && resource.data.schoolId == request.auth.uid
             && resource.data.role in ['teacher', 'student']
-            && changedOnly(['status', 'teacherIds']) && request.resource.data.status in ['active', 'suspended']
+            && changedOnly(['status', 'teacherIds', 'section']) && request.resource.data.status in ['active', 'suspended']
+            && validSection()
             && (resource.data.role == 'student' || !('teacherIds' in request.resource.data))
             && request.resource.data.get('teacherIds', []) is list && request.resource.data.get('teacherIds', []).size() <= 20)
         // المدرسة: ضم معلم أو طالب مستقل إليها برمز انضمام أنشأه من حسابه
@@ -146,7 +151,10 @@ service cloud.firestore {
           && (!('plan' in request.resource.data) || (request.resource.data.plan in planKeys() && request.resource.data.planUntil is timestamp)))
         // المدرسة تطلب باقة أو ترقية، والتفعيل من الإدارة
         || ((isRole('school') || isRole('teacher')) && request.auth.uid == sid && changedOnly(['requestedPlan'])
-          && request.resource.data.requestedPlan in planKeys().concat(['']));
+          && request.resource.data.requestedPlan in planKeys().concat(['']))
+        // المدرسة: ربط فصولها بالمعلمين (الصف|الفصل ← قائمة المعلمين)
+        || (isRole('school') && request.auth.uid == sid && changedOnly(['classTeachers'])
+          && request.resource.data.classTeachers is map && request.resource.data.classTeachers.size() <= 200);
       allow delete: if isAdmin();
     }
 

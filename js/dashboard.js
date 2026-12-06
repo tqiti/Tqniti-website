@@ -1,10 +1,10 @@
 // لوحة التحكم: واجهة مختلفة لكل دور (طالب، معلم، مدرسة، مدير النظام)
-import { auth, configured, db, F, onUser, logout, errorText, createAccount, changePassword, USER_DOMAIN, usernameOf } from './fb.js?v=202612061920';
-import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, WHATSAPP, planState, LINK_DAYS, newLinkCode, normCode, linkChild } from './ui.js?v=202612061920';
-import { pickQuestions, availableCount } from './exam-common.js?v=202612061920';
-import { readNoorFile, nameKey } from './noor.js?v=202612061920';
-import { advisorPanel } from './advisor.js?v=202612061920';
-import { commandRoom } from './command-room.js?v=202612061920';
+import { auth, configured, db, F, onUser, logout, errorText, createAccount, changePassword, USER_DOMAIN, usernameOf } from './fb.js?v=202612061935';
+import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, WHATSAPP, planState, LINK_DAYS, newLinkCode, normCode, linkChild } from './ui.js?v=202612061935';
+import { pickQuestions, availableCount } from './exam-common.js?v=202612061935';
+import { readNoorFile, nameKey } from './noor.js?v=202612061935';
+import { advisorPanel } from './advisor.js?v=202612061935';
+import { commandRoom } from './command-room.js?v=202612061935';
 const getToken = () => auth.currentUser.getIdToken();
 
 const BANK = window.NAFES_BANK || {};
@@ -25,6 +25,11 @@ const domainName = (subj, d) => (BANK[subj] && BANK[subj].domains[d] && BANK[sub
 const gradeText = g => GRADES[g] || '—';
 // هل يدرّس المعلم هذا الطالب؟ (ربط من المدرسة، أو أنشأ حسابه بنفسه)
 const taughtBy = (st, tid) => (st.teacherIds || []).includes(tid) || st.teacherId === tid;
+// الفصل (الشعبة): نص قصير اختياري، مثل «١» أو «أ». المفتاح «الصف|الفصل»
+const normSection = v => String(v ?? '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/^(الفصل|فصل|الشعبة|شعبة)\s*/, '').replace(/\s+/g, ' ').trim().slice(0, 10);
+const classKey = (g, sec) => `${g}|${normSection(sec)}`;
+const classLabel = (g, sec) => `${GRADES[g] || ''}` + (normSection(sec) ? ` — فصل ${fmt(normSection(sec))}` : ' — بدون فصل');
+const bySection = (a, b) => (a.grade - b.grade) || String(a.section || '').localeCompare(String(b.section || ''), 'ar', { numeric: true }) || a.name.localeCompare(b.name, 'ar');
 
 async function setStatus(user, status) {
   const batch = F.writeBatch(db);
@@ -301,16 +306,19 @@ function schoolJoinPanel(me, { guard, onJoined }) {
 
 // ---------- ربط المعلم بطلابه (للمدرسة) ----------
 function linkStudentsDialog(teacher, students, onDone) {
-  const active = students.filter(st => st.status === 'active').sort((a, b) => (a.grade - b.grade) || a.name.localeCompare(b.name, 'ar'));
+  const active = students.filter(st => st.status === 'active').sort(bySection);
   const msg = h('p', { class: 'form__msg', role: 'status', 'aria-live': 'polite' });
   const search = h('input', { type: 'search', placeholder: 'بحث بالاسم' });
-  const groups = Object.keys(GRADES).map(Number).filter(g => active.some(st => st.grade === g)).map(g => {
-    const boxes = active.filter(st => st.grade === g).map(st => h('label', { 'data-name': st.name },
+  const keys = [...new Set(active.map(st => classKey(st.grade, st.section)))];
+  const groups = keys.map(k => {
+    const inCls = active.filter(st => classKey(st.grade, st.section) === k);
+    const boxes = inCls.map(st => h('label', { 'data-name': st.name },
       h('input', { type: 'checkbox', 'data-uid': st.id, checked: taughtBy(st, teacher.id), disabled: st.teacherId === teacher.id }), st.name,
       st.teacherId === teacher.id ? h('small', { class: 'muted' }, ' (أنشأ حسابه)') : null));
     const all = h('input', { type: 'checkbox' });
     all.addEventListener('change', () => boxes.forEach(b => { const c = b.querySelector('input'); if (!c.disabled && !b.hidden) c.checked = all.checked; }));
-    return h('fieldset', { class: 'link-grade' }, h('legend', null, h('label', null, all, ` ${GRADES[g]} — تحديد الكل`)), h('div', { class: 'stu-pick' }, ...boxes));
+    const hasSec = active.some(st => st.grade === inCls[0].grade && normSection(st.section));
+    return h('fieldset', { class: 'link-grade' }, h('legend', null, h('label', null, all, ` ${hasSec ? classLabel(inCls[0].grade, inCls[0].section) : GRADES[inCls[0].grade]} — تحديد الكل`)), h('div', { class: 'stu-pick' }, ...boxes));
   });
   search.addEventListener('input', () => {
     const q = search.value.trim();
@@ -341,6 +349,113 @@ function linkStudentsDialog(teacher, students, onDone) {
         st.teacherIds = [...ids];
       });
       msg.textContent = `✔ حُفظ الربط: عدد طلاب ${teacher.name} الآن ${fmt(active.filter(st => taughtBy(st, teacher.id)).length)}.`; msg.className = 'form__msg ok';
+      setTimeout(() => { dlg.close(); onDone(); }, 900);
+    } catch (e) { console.error(e); msg.textContent = errorText(e); msg.className = 'form__msg err'; save.disabled = false; }
+  });
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
+}
+
+// ---------- الفصول وربطها بالمعلمين (للمدرسة، اختياري) ----------
+// ربط الفصل بمعلم يربط كل طلابه به، ويُربط به تلقائياً كل طالب يُضاف إلى الفصل لاحقاً
+function classesPanel(me, schoolDoc, students, teachers, onChange) {
+  const map = () => schoolDoc.classTeachers || {};
+  const active = students.filter(st => st.status === 'active');
+  const keys = [...new Set(active.map(st => classKey(st.grade, st.section)))]
+    .sort((a, b) => { const [ga, sa] = a.split('|'), [gb, sb] = b.split('|'); return ga - gb || sa.localeCompare(sb, 'ar', { numeric: true }); });
+  const tName = id => (teachers.find(t => t.id === id) || {}).name;
+  const msg = h('p', { class: 'form__msg', role: 'status', 'aria-live': 'polite' });
+  const say = (t, c = '') => { msg.textContent = t; msg.className = 'form__msg ' + c; };
+  async function setClass(k, tid, link) {
+    const [g, sec] = k.split('|');
+    const inCls = active.filter(st => classKey(st.grade, st.section) === k);
+    if (link && inCls.some(st => !taughtBy(st, tid) && (st.teacherIds || []).length >= 20)) return say('بعض طلاب الفصل مرتبطون بـ ٢٠ معلماً (الحد الأعلى).', 'err');
+    const next = { ...map() };
+    const cur = new Set(next[k] || []);
+    if (link) cur.add(tid); else cur.delete(tid);
+    if (cur.size) next[k] = [...cur]; else delete next[k];
+    say('جارٍ الحفظ…');
+    try {
+      for (let i = 0; i < inCls.length; i += 400) {
+        const batch = F.writeBatch(db);
+        inCls.slice(i, i + 400).forEach(st => { if (st.teacherId !== tid) batch.update(F.doc(db, 'users', st.id), { teacherIds: link ? F.arrayUnion(tid) : F.arrayRemove(tid) }); });
+        if (i === 0) batch.update(F.doc(db, 'schools', me.uid), { classTeachers: next });
+        await batch.commit();
+      }
+      if (!inCls.length) await F.updateDoc(F.doc(db, 'schools', me.uid), { classTeachers: next });
+      schoolDoc.classTeachers = next;
+      inCls.forEach(st => { const ids = new Set(st.teacherIds || []); if (link) ids.add(tid); else if (st.teacherId !== tid) ids.delete(tid); st.teacherIds = [...ids]; });
+      say(link ? `✔ رُبط ${classLabel(g, sec)} بـ ${tName(tid)} (${sN(inCls.length)}).` : `✔ أُلغي ربط ${tName(tid)} بـ ${classLabel(g, sec)}.`, 'ok');
+      setTimeout(onChange, 900);
+    } catch (e) { console.error(e); say(errorText(e), 'err'); }
+  }
+  const actT = teachers.filter(t => t.status === 'active');
+  const rows = keys.map(k => { const [g, sec] = k.split('|'); return { k, g: Number(g), sec, n: active.filter(st => classKey(st.grade, st.section) === k).length, tids: (map()[k] || []).filter(tName) }; });
+  return panel('🏫 الفصول وربطها بالمعلمين (اختياري)',
+    h('button', { type: 'button', class: 'btn btn--xs btn--ghost', id: 'sectionsBtn', onclick: () => sectionsDialog(active, map(), onChange) }, '🗂 توزيع الطلاب على الفصول'),
+    h('p', { class: 'muted' }, 'اربط الفصل كاملاً بمعلم بضغطة واحدة: يُربط به كل طلاب الفصل، وكل طالب يُضاف إلى الفصل لاحقاً. ويبقى الربط الفردي من «المعلمون وربطهم بالطلاب» متاحاً.'),
+    msg,
+    table([
+      ['الفصل', r => h('b', null, classLabel(r.g, r.sec))], ['الطلاب', r => fmt(r.n)],
+      ['المعلمون المرتبطون', r => r.tids.length ? h('div', { class: 'chips' }, r.tids.map(tid => h('span', { class: 'chip' }, tName(tid), ' ',
+        h('button', { type: 'button', class: 'chip__x', title: 'إلغاء الربط', 'aria-label': `إلغاء ربط ${tName(tid)}`, onclick: () => { if (confirm(`إلغاء ربط ${tName(tid)} بـ ${classLabel(r.g, r.sec)}؟ سيُزال من طلاب الفصل.`)) setClass(r.k, tid, false); } }, '×'))))
+        : h('span', { class: 'muted' }, 'غير مرتبط')],
+      ['ربط معلم', r => {
+        const left = actT.filter(t => !r.tids.includes(t.id));
+        if (!left.length) return h('span', { class: 'muted' }, actT.length ? '—' : 'لا يوجد معلمون');
+        const sel = h('select', { class: 'mini-select', 'aria-label': 'المعلم', 'data-class': r.k }, left.map(t => h('option', { value: t.id }, `${t.name} (${SUBJECTS[t.subject] || ''})`)));
+        return h('div', { class: 'row-actions' }, sel, h('button', { type: 'button', class: 'btn btn--xs btn--primary', 'data-link': r.k, onclick: e => { e.target.disabled = true; setClass(r.k, sel.value, true); } }, '🔗 ربط الفصل'));
+      }]
+    ], rows, 'لا يوجد طلاب مفعّلون بعد.'));
+}
+
+// توزيع الطلاب على الفصول: تحديد فصل كل طالب، ويُحدَّث ربطه بمعلمي الفصل
+function sectionsDialog(students, classMap, onDone) {
+  const sorted = students.slice().sort(bySection);
+  const msg = h('p', { class: 'form__msg', role: 'status', 'aria-live': 'polite' });
+  const grades = Object.keys(GRADES).map(Number).filter(g => sorted.some(st => st.grade === g));
+  const groups = grades.map(g => {
+    const bulk = h('input', { type: 'text', maxlength: 10, placeholder: 'الفصل', class: 'sec-in' });
+    const rows = sorted.filter(st => st.grade === g).map(st => h('label', { class: 'sec-row' },
+      h('input', { type: 'checkbox', 'data-pick': st.id }), h('span', null, st.name),
+      h('input', { type: 'text', maxlength: 10, class: 'sec-in', 'data-uid': st.id, value: normSection(st.section), 'aria-label': `فصل ${st.name}` })));
+    const apply = h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: () => {
+      const picked = rows.filter(r => r.querySelector('[data-pick]').checked);
+      (picked.length ? picked : rows).forEach(r => { r.querySelector('[data-uid]').value = bulk.value; });
+    } }, 'تعيين للمحدَّدين (أو للكل)');
+    return h('fieldset', { class: 'link-grade' }, h('legend', null, GRADES[g]),
+      h('div', { class: 'row-actions' }, bulk, apply), h('div', { class: 'sec-grid' }, ...rows));
+  });
+  const save = h('button', { type: 'button', class: 'btn btn--primary', id: 'sectionsSave' }, 'حفظ الفصول');
+  const dlg = h('dialog', { class: 'dlg dlg--wide' },
+    h('h2', null, '🗂 توزيع الطلاب على الفصول'),
+    h('p', { class: 'muted' }, 'اكتب فصل كل طالب (مثل ١ أو ٢ أو أ)، أو حدّد مجموعة واكتب الفصل واضغط «تعيين». عند نقل طالب إلى فصل يُربط بمعلمي فصله الجديد، ويُزال ربطه بمعلمي فصله السابق.'),
+    ...(groups.length ? groups : [h('p', { class: 'empty' }, 'لا يوجد طلاب مفعّلون بعد.')]),
+    h('div', { class: 'add-form__actions' }, save, h('button', { type: 'button', class: 'btn btn--ghost', onclick: () => dlg.close() }, 'إغلاق'), msg));
+  save.addEventListener('click', async () => {
+    const changes = [];
+    dlg.querySelectorAll('input[data-uid]').forEach(i => {
+      const st = sorted.find(x => x.id === i.dataset.uid), sec = normSection(i.value);
+      if (st && sec !== normSection(st.section)) changes.push({ st, sec });
+    });
+    if (!changes.length) { dlg.close(); return; }
+    save.disabled = true; msg.textContent = 'جارٍ الحفظ…'; msg.className = 'form__msg';
+    try {
+      const plan = changes.map(({ st, sec }) => {
+        const oldT = classMap[classKey(st.grade, st.section)] || [], newT = classMap[classKey(st.grade, sec)] || [];
+        const ids = new Set(st.teacherIds || []);
+        oldT.filter(t => !newT.includes(t) && t !== st.teacherId).forEach(t => ids.delete(t));
+        newT.forEach(t => ids.add(t));
+        return { st, sec, ids: [...ids].slice(0, 20) };
+      });
+      for (let i = 0; i < plan.length; i += 400) {
+        const batch = F.writeBatch(db);
+        plan.slice(i, i + 400).forEach(({ st, sec, ids }) => batch.update(F.doc(db, 'users', st.id), { section: sec, teacherIds: ids }));
+        await batch.commit();
+      }
+      plan.forEach(({ st, sec, ids }) => { st.section = sec; st.teacherIds = ids; });
+      msg.textContent = `✔ حُفظ فصل ${sN(plan.length)}.`; msg.className = 'form__msg ok';
       setTimeout(() => { dlg.close(); onDone(); }, 900);
     } catch (e) { console.error(e); msg.textContent = errorText(e); msg.className = 'form__msg err'; save.disabled = false; }
   });
@@ -767,7 +882,7 @@ function schoolTestsPanel(tests, results, me) {
 }
 
 // ---------- ملف الصف: كل ما يخص الصف في مكان واحد ----------
-let classTab = null;
+let classTab = null, classSec = '';
 function classFilePanel({ me, students, results, tests, teachers = null, onRemedial, onReport, onAdvisor }) {
   const scope = me.role === 'school' ? 'المدرسة' : 'طلابي';
   const B = window.NAFES_BANK || {};
@@ -779,14 +894,22 @@ function classFilePanel({ me, students, results, tests, teachers = null, onRemed
   }
   const body = h('div', { class: 'cf__body' });
   const tabs = h('div', { class: 'cf__tabs', role: 'tablist' });
+  const secs = h('div', { class: 'cf__secs' });
   const draw = () => {
     const g = classTab;
     tabs.replaceChildren(...grades.map(x => h('button', { type: 'button', role: 'tab', class: 'filter' + (x === g ? ' is-active' : ''), 'aria-selected': String(x === g), 'data-grade': x,
-      onclick: () => { classTab = x; try { localStorage.setItem('mt-class-tab', String(x)); } catch (e) { /* غير متاح */ } draw(); } },
+      onclick: () => { classTab = x; classSec = ''; try { localStorage.setItem('mt-class-tab', String(x)); } catch (e) { /* غير متاح */ } draw(); } },
       'الصف ' + GRADES[x], h('small', null, fmt(` (${students.filter(st => st.grade === x).length})`)))));
-    const sts = students.filter(st => st.grade === g);
-    const rs = results.filter(r => gradeOfResult(r) === g).sort(byDateDesc);
-    const ts = (tests || []).filter(t => t.grade === g).sort(byDateDesc);
+    // فصول الصف (إن وُزّع الطلاب على فصول)
+    const secList = [...new Set(students.filter(st => st.grade === g).map(st => normSection(st.section)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ar', { numeric: true }));
+    if (classSec && !secList.includes(classSec)) classSec = '';
+    secs.replaceChildren(...(secList.length ? [h('span', { class: 'muted' }, 'الفصل:'),
+      ...['', ...secList].map(x => h('button', { type: 'button', class: 'chip' + (x === classSec ? '' : ' chip--soft'), 'data-sec': x, 'aria-pressed': String(x === classSec),
+        onclick: () => { classSec = x; draw(); } }, x ? fmt(x) : 'كل الفصول'))] : []));
+    const sts = students.filter(st => st.grade === g && (!classSec || normSection(st.section) === classSec));
+    const inSec = new Set(sts.map(st => st.id));
+    const rs = results.filter(r => gradeOfResult(r) === g && (!classSec || inSec.has(r.uid))).sort(byDateDesc);
+    const ts = (tests || []).filter(t => t.grade === g && (!classSec || (t.studentIds || []).some(id => inSec.has(id)))).sort(byDateDesc);
     const rows = studentRows(sts, rs);
     const active = rows.filter(r => r.tests).length;
     const needs = rows.filter(r => r.avg != null && r.avg < 60);
@@ -811,7 +934,7 @@ function classFilePanel({ me, students, results, tests, teachers = null, onRemed
       ['الطالب', 'المادة', 'الدرجة', 'عدد الأسئلة', 'النسبة', 'التاريخ'],
       ...rs.map(r => [r.studentName, SUBJECTS[r.subject] || r.subject, r.score, r.total, r.pct, dateText(r.createdAt)])]);
     const content = h('div', { class: 'cf__content' },
-      h('h3', { class: 'cf__title' }, `ملف الصف ${GRADES[g]} — ${me.schoolName || ''}`),
+      h('h3', { class: 'cf__title' }, `ملف الصف ${GRADES[g]}${classSec ? ' — فصل ' + fmt(classSec) : ''} — ${me.schoolName || ''}`),
       statCards([['🎒', 'الطلاب', sts.length], ['✅', 'تدرّبوا أو اختبروا', active], ['📊', 'متوسط الصف', pctText(avg(rs))],
         ['🗂', 'الاختبارات', ts.length], ['📝', 'النتائج', rs.length], ['🛟', 'يحتاجون إلى تدخل', needs.length]]),
       h('h3', null, 'مستوى الصف في كل مادة ومعيار'),
@@ -849,7 +972,7 @@ function classFilePanel({ me, students, results, tests, teachers = null, onRemed
       content);
   };
   draw();
-  const node = panel('📚 ملف الصف', null, h('p', { class: 'muted' }, 'كل ما يخص الصف في مكان واحد: تحليله، واختباراته، وطلابه، ونتائجه. اختر الصف:'), tabs, body);
+  const node = panel('📚 ملف الصف', null, h('p', { class: 'muted' }, 'كل ما يخص الصف في مكان واحد: تحليله، واختباراته، وطلابه، ونتائجه. اختر الصف:'), tabs, secs, body);
   node.classList.add('cf');
   return node;
 }
@@ -946,7 +1069,10 @@ const userId = u => usernameOf(u.email) || u.email;
 const accCount = n => n === 1 ? 'حساب واحد' : n === 2 ? 'حسابان' : (n % 100 >= 3 && n % 100 <= 10) ? fmt(n) + ' حسابات' : n % 100 >= 11 ? fmt(n) + ' حساباً' : fmt(n) + ' حساب';
 const roleDetail = c => c.role === 'student' ? `طالب · ${gradeText(c.grade)}` : `معلم · ${SUBJECTS[c.subject] || ''}`;
 
-async function createMember(ctx, { name, role, grade, subject }) {
+async function createMember(ctx, { name, role, grade, subject, section = '' }) {
+  section = role === 'student' ? normSection(section) : '';
+  // طالب في فصل مرتبط بمعلمين: يُربط بهم تلقائياً
+  const classTids = role === 'student' && !ctx.teacherId && ctx.teachersFor ? ctx.teachersFor(grade, section).slice(0, 20) : [];
   for (let attempt = 0; attempt < 4; attempt++) {
     const username = genUsername(role), password = genPassword(), email = `${username}@${USER_DOMAIN}`;
     let uid;
@@ -955,7 +1081,8 @@ async function createMember(ctx, { name, role, grade, subject }) {
     const profile = {
       name, email, phone: '', role, status: 'active', schoolId: ctx.schoolId, schoolName: ctx.schoolName,
       grade: role === 'student' ? grade : 0, subject: role === 'teacher' ? subject : '', city: ctx.city || '', stage: '',
-      username, createdBy: ctx.createdBy, createdAt: F.serverTimestamp(), ...(ctx.teacherId ? { teacherId: ctx.teacherId, teacherIds: [ctx.teacherId] } : {})
+      username, createdBy: ctx.createdBy, createdAt: F.serverTimestamp(), ...(ctx.teacherId ? { teacherId: ctx.teacherId, teacherIds: [ctx.teacherId] } : {}),
+      ...(classTids.length ? { teacherIds: classTids } : {}), ...(section ? { section } : {})
     };
     const cred = { username, password, name, role, grade: profile.grade, subject: profile.subject, schoolId: ctx.schoolId, createdAt: F.serverTimestamp(), ...(ctx.teacherId ? { teacherId: ctx.teacherId } : {}) };
     const batch = F.writeBatch(db);
@@ -998,7 +1125,8 @@ function addAccountsPanel(ctx, { allowTeachers = true, guard = null, existing = 
   const role = h('select', { id: 'newRole' }, opt('student', 'طلاب'), allowTeachers ? opt('teacher', 'معلمون') : null);
   const grade = h('select', { id: 'newGrade' }, Object.entries(GRADES).map(([k, v]) => opt(k, v)));
   const subject = h('select', { id: 'newSubject' }, Object.entries(SUBJECTS).map(([k, v]) => opt(k, v)));
-  const gradeWrap = h('label', null, 'الصف', grade);
+  const section = h('input', { type: 'text', id: 'newSection', maxlength: 10, placeholder: 'مثال: ١', autocomplete: 'off' });
+  const gradeWrap = h('div', { class: 'add-form__row' }, h('label', null, 'الصف', grade), h('label', null, 'الفصل (اختياري)', section));
   const subjWrap = h('label', { hidden: true }, 'المادة', subject);
   const names = h('textarea', { id: 'newNames', rows: 6, placeholder: 'اكتب اسماً واحداً في كل سطر، مثل:\nمحمد أحمد العتيبي\nسارة خالد الشهري' });
   const msg = h('p', { class: 'form__msg', role: 'status', 'aria-live': 'polite' });
@@ -1013,7 +1141,7 @@ function addAccountsPanel(ctx, { allowTeachers = true, guard = null, existing = 
     const blocked = guard && guard(role.value, lines.length);
     if (blocked) { msg.textContent = blocked; msg.className = 'form__msg err'; return; }
     go.disabled = true;
-    const failed = await createAll(lines.map(n => ({ name: n, role: role.value, grade: Number(grade.value), subject: subject.value })), msg);
+    const failed = await createAll(lines.map(n => ({ name: n, role: role.value, grade: Number(grade.value), subject: subject.value, section: section.value })), msg);
     names.value = failed.map(x => x.name).join('\n');
     if (failed.length) msg.textContent += ' بقيت الأسماء في المربع لإعادة المحاولة.';
     go.disabled = false;
@@ -1057,7 +1185,7 @@ function addAccountsPanel(ctx, { allowTeachers = true, guard = null, existing = 
       const have = new Set(existing().map(nameKey));
       const isNew = st => !have.has(nameKey(st.name));
       const fresh = r.students.filter(isNew), already = r.students.length - fresh.length;
-      pending = (nSkip.checked ? fresh : r.students).map(st => ({ name: st.name, role: 'student', grade: st.grade, subject: '' }));
+      pending = (nSkip.checked ? fresh : r.students).map(st => ({ name: st.name, role: 'student', grade: st.grade, subject: '', section: normSection(st.section) }));
       const byGrade = Object.keys(GRADES).map(g => [g, pending.filter(x => x.grade === Number(g)).length]).filter(([, n]) => n);
       nBox.replaceChildren(...[
         h('div', { class: 'notice ' + (pending.length ? 'notice--ok' : '') },
@@ -1067,7 +1195,8 @@ function addAccountsPanel(ctx, { allowTeachers = true, guard = null, existing = 
             already ? h('li', null, `موجودون مسبقاً في المنصة بالاسم نفسه: ${fmt(already)}${nSkip.checked ? ' (سيتم تخطيهم)' : ''}`) : null,
             r.skippedGrade ? h('li', null, `من صفوف غير مشمولة (المنصة للثالث والسادس الابتدائي والثالث المتوسط): ${fmt(r.skippedGrade)}` + (!r.hasGrade && !nGrade.value ? ' — لا يوجد عمود للصف، اختر الصف من القائمة' : '')) : null,
             r.dup ? h('li', null, `مكررون في الملف وتم تخطيهم: ${fmt(r.dup)}`) : null)),
-        pending.length ? table([['#', (x) => fmt(pending.indexOf(x) + 1)], ['الاسم', x => x.name], ['الصف', x => GRADES[x.grade]]], pending.slice(0, 8)) : null,
+        pending.length ? table([['#', (x) => fmt(pending.indexOf(x) + 1)], ['الاسم', x => x.name], ['الصف', x => GRADES[x.grade]], ...(r.hasSection ? [['الفصل', x => x.section ? fmt(x.section) : '—']] : [])], pending.slice(0, 8)) : null,
+        r.hasSection ? h('p', { class: 'muted' }, 'يُحفظ فصل كل طالب من الملف، ويُربط تلقائياً بمعلمي فصله إن كان الفصل مرتبطاً بمعلمين.') : null,
         pending.length > 8 ? h('p', { class: 'muted' }, fmt(`… و${pending.length - 8} غيرهم`)) : null].filter(Boolean));
       nGo.textContent = `إنشاء حسابات ${accCount(pending.length)}`;
       nGo.hidden = !pending.length;
@@ -1124,7 +1253,8 @@ async function schoolView(me) {
   try { creds = (await list(F.query(col('credentials'), F.where('schoolId', '==', me.uid)))).sort(byDateDesc); }
   catch (e) { console.warn('credentials unavailable', e); }
 
-  const addPanel = creds ? addAccountsPanel({ schoolId: me.uid, schoolName: me.schoolName, city: me.city || '', createdBy: me.uid },
+  const addPanel = creds ? addAccountsPanel({ schoolId: me.uid, schoolName: me.schoolName, city: me.city || '', createdBy: me.uid,
+    teachersFor: (g, sec) => ((schoolDoc.classTeachers || {})[classKey(g, sec)] || []).filter(id => members.some(m => m.id === id && m.role === 'teacher' && m.status === 'active')) },
     { allowTeachers: true, guard: (r, n) => planBlock(plan(), studentsNow(), r === 'student' ? n : 0), existing: () => members.filter(m => m.role === 'student').map(m => m.name) }, made => {
     made.forEach(({ user, cred }) => { members.push(user); creds.unshift(cred); });
     render();
@@ -1179,6 +1309,7 @@ async function schoolView(me) {
       addPanel,
       credPanel,
       panel('أداء المدرسة حسب المعايير', null, subjectReport(results)),
+      classesPanel(me, schoolDoc, students, teachers, render),
       panel('المعلمون وربطهم بالطلاب', null,
         h('p', { class: 'muted' }, 'يرى كل معلم طلابه المرتبطين به فقط ونتائجهم. اضغط «ربط الطلاب» لتحديد الطلاب الذين يدرّسهم كل معلم؛ ويمكن ربط الطالب بأكثر من معلم.'),
         table([
@@ -1188,11 +1319,11 @@ async function schoolView(me) {
         ['الإجراء', m => h('div', { class: 'row-actions' }, h('button', { type: 'button', class: 'btn btn--xs btn--primary', onclick: () => linkStudentsDialog(m, students, render) }, '🔗 ربط الطلاب'), statusActions(m, render))]
       ], teachers, 'لا يوجد معلمون بعد.')),
       panel('الطلاب', null, table([
-        ['الاسم', s => s.name], ['الصف', s => gradeText(s.grade)], ['اسم المستخدم / البريد', s => h('span', { dir: 'ltr' }, userId(s))],
+        ['الاسم', s => s.name], ['الصف', s => gradeText(s.grade)], ['الفصل', s => normSection(s.section) ? fmt(normSection(s.section)) : '—'], ['اسم المستخدم / البريد', s => h('span', { dir: 'ltr' }, userId(s))],
         ['المعلمون', s => teachers.filter(t => taughtBy(s, t.id)).map(t => t.name).join('، ') || h('span', { class: 'muted' }, 'غير مرتبط')],
         ['الاختبارات', s => fmt(s.tests)], ['المتوسط', s => pctText(s.avg)],
         ['الحالة', s => badge(s.status)], ['الإجراء', s => h('div', { class: 'row-actions' }, h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: () => report(s) }, '📄 التقرير'), statusActions(s, render))]
-      ], studentRows(students, results), 'لا يوجد طلاب بعد.')),
+      ], studentRows(students.slice().sort(bySection), results), 'لا يوجد طلاب بعد.')),
       panel('أحدث النتائج', h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: () => resultsCSV(results) }, 'تصدير CSV'),
         resultsTable(results.slice(0, 100))));
   };
