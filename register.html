@@ -7,8 +7,8 @@
   <meta name="theme-color" content="#0a2142">
   <link rel="icon" href="assets/logo-mark.svg" type="image/svg+xml">
   <link rel="preload" href="assets/fonts/plex-arabic-ar-400.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="assets/fonts/fonts.css?v=202612031956">
-  <link rel="stylesheet" href="styles.css?v=202612031956">
+  <link rel="stylesheet" href="assets/fonts/fonts.css?v=202612061746">
+  <link rel="stylesheet" href="styles.css?v=202612061746">
 </head>
 <body class="page-auth">
   <header class="nav">
@@ -43,11 +43,6 @@
           </div>
           <label class="plan-pick">الباقة المطلوبة<select name="plan"></select>
             <small class="hint">تبدأ بتجربة مجانية ٧ أيام بكل المزايا بعد مراجعة الحساب، ثم تُفعَّل الباقة بعد الدفع. <a href="index.html#plans" target="_blank">قارن بين الباقات</a> · للاشتراك <a href="https://wa.me/message/IODZFFM4UOT7K1" target="_blank" rel="noopener">تواصل عبر واتساب</a></small></label>
-        </div>
-
-        <div data-for="student teacher" class="form__group">
-          <label><span id="schoolLabel">المدرسة</span><select name="schoolId"></select></label>
-          <small class="hint" id="schoolHint"></small>
         </div>
 
         <div data-for="student" class="form__group">
@@ -88,20 +83,19 @@
   </main>
 
   <script type="module">
-    import { configured, auth, db, A, F, errorText } from './js/fb.js?v=202612031956';
-    import { h, setMsg, notConfiguredBox, STAGES, PLANS, PAID_PLANS, linkChild } from './js/ui.js?v=202612031956';
+    import { configured, auth, db, A, F, errorText } from './js/fb.js?v=202612061746';
+    import { h, setMsg, notConfiguredBox, STAGES, PLANS, PAID_PLANS, linkChild } from './js/ui.js?v=202612061746';
 
     const form = document.getElementById('regForm');
     const msg = document.getElementById('msg');
     const NOTES = {
-      student: 'يُفعَّل حساب الطالب مباشرة. اختيار المدرسة اختياري، ويتيح لمعلميك متابعة نتائجك.',
+      student: 'يُفعَّل حساب الطالب مباشرة. إذا أرادت مدرستك ضمّك إليها فأعطها «رمز الانضمام» من لوحة التحكم.',
       parent: 'يُفعَّل حساب ولي الأمر مباشرة. تربط حسابك بابنك برمز يُنشئه من حسابه، فتتابع نتائجه ومستواه والمهارات التي يحتاج إلى دعمك فيها.',
-      teacher: 'يُفعَّل حساب المعلم بعد موافقة المدرسة أو إدارة المنصة.',
+      teacher: 'بعد التسجيل تجد في لوحة التحكم «رمز الانضمام»؛ أعطه لإدارة مدرستك لتربطك بها ويُفعَّل حسابك.',
       school: 'يُفعَّل حساب المدرسة بعد مراجعته من إدارة المنصة.'
     };
     let role = new URLSearchParams(location.search).get('role');
     if (!NOTES[role]) role = 'student';
-    let schools = [];
 
     STAGES.forEach(s => form.stage.append(h('option', { value: s }, s)));
     const askedPlan = new URLSearchParams(location.search).get('plan');
@@ -117,16 +111,6 @@
       document.getElementById('roleNote').textContent = role === 'school' && form.plan.value === 'teacher'
         ? 'باقة المعلم: سجّل باسمك واسم مدرستك، وستضيف طلابك وتنشئ اختباراتك وتصحّحها من لوحة التحكم.' : NOTES[role];
       document.getElementById('nameLabel').textContent = role === 'school' ? 'اسم المسؤول (المدير أو الوكيل)' : 'الاسم الكامل';
-      document.getElementById('schoolLabel').textContent = role === 'teacher' ? 'المدرسة (مطلوب)' : 'المدرسة (اختياري)';
-      fillSchools();
-    }
-
-    function fillSchools() {
-      const sel = form.schoolId;
-      sel.replaceChildren(h('option', { value: '' }, role === 'teacher' ? '— اختر مدرستك —' : 'بدون مدرسة (حساب مستقل)'));
-      schools.forEach(s => sel.append(h('option', { value: s.id }, s.city ? `${s.name} — ${s.city}` : s.name)));
-      document.getElementById('schoolHint').textContent = schools.length ? ''
-        : 'لا توجد مدارس مفعّلة بعد. إذا لم تجد مدرستك فاطلب منها التسجيل في المنصة.';
     }
 
     document.querySelectorAll('[data-role]').forEach(b => b.addEventListener('click', () => {
@@ -141,12 +125,6 @@
       document.getElementById('setupNotice').append(notConfiguredBox());
       form.querySelectorAll('input, select, button').forEach(x => { x.disabled = true; });
     } else {
-      try {
-        const snap = await F.getDocs(F.query(F.collection(db, 'schools'), F.where('status', '==', 'active')));
-        schools = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => a.name.localeCompare(b.name, 'ar'));
-        fillSchools();
-      } catch (e) { console.error(e); }
-
       form.addEventListener('submit', async e => {
         e.preventDefault();
         const v = k => (form[k].value || '').trim();
@@ -155,7 +133,6 @@
         if (!v('email')) missing.push('البريد الإلكتروني');
         if (role === 'school' && !v('schoolName')) missing.push('اسم المدرسة');
         if (role === 'school' && !v('city')) missing.push('المدينة');
-        if (role === 'teacher' && !v('schoolId')) missing.push('المدرسة');
         if (missing.length) return setMsg(msg, 'أكمل الحقول التالية: ' + missing.join('، '), 'err');
         if (form.password.value.length < 6) return setMsg(msg, 'كلمة المرور يجب ألا تقل عن ٦ أحرف.', 'err');
         if (form.password.value !== form.password2.value) return setMsg(msg, 'كلمتا المرور غير متطابقتين.', 'err');
@@ -167,15 +144,14 @@
         try {
           const cred = await A.createUserWithEmailAndPassword(auth, v('email'), form.password.value);
           const uid = cred.user.uid;
-          const school = role === 'student' || role === 'teacher' ? schools.find(s => s.id === v('schoolId')) : null;
           const profile = {
             name: v('name'), email: cred.user.email, phone: v('phone'), role,
             status: role === 'student' || role === 'parent' ? 'active' : 'pending',
-            schoolId: school ? school.id : '',
-            schoolName: role === 'school' ? v('schoolName') : (school ? school.name : ''),
+            schoolId: '',
+            schoolName: role === 'school' ? v('schoolName') : '',
             grade: role === 'student' ? Number(form.grade.value) : 0,
             subject: role === 'teacher' ? form.subject.value : '',
-            city: role === 'school' ? v('city') : (school ? school.city || '' : ''),
+            city: role === 'school' ? v('city') : '',
             stage: role === 'school' ? form.stage.value : '',
             createdAt: F.serverTimestamp()
           };

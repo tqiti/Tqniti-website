@@ -1,10 +1,10 @@
 // لوحة التحكم: واجهة مختلفة لكل دور (طالب، معلم، مدرسة، مدير النظام)
-import { auth, configured, db, F, onUser, logout, errorText, createAccount, changePassword, USER_DOMAIN, usernameOf } from './fb.js?v=202612031956';
-import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, WHATSAPP, planState, LINK_DAYS, newLinkCode, linkChild } from './ui.js?v=202612031956';
-import { pickQuestions, availableCount } from './exam-common.js?v=202612031956';
-import { readNoorFile, nameKey } from './noor.js?v=202612031956';
-import { advisorPanel } from './advisor.js?v=202612031956';
-import { commandRoom } from './command-room.js?v=202612031956';
+import { auth, configured, db, F, onUser, logout, errorText, createAccount, changePassword, USER_DOMAIN, usernameOf } from './fb.js?v=202612061746';
+import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, WHATSAPP, planState, LINK_DAYS, newLinkCode, normCode, linkChild } from './ui.js?v=202612061746';
+import { pickQuestions, availableCount } from './exam-common.js?v=202612061746';
+import { readNoorFile, nameKey } from './noor.js?v=202612061746';
+import { advisorPanel } from './advisor.js?v=202612061746';
+import { commandRoom } from './command-room.js?v=202612061746';
 const getToken = () => auth.currentUser.getIdToken();
 
 const BANK = window.NAFES_BANK || {};
@@ -220,7 +220,83 @@ async function studentView(me) {
     })(),
     panel('مستواك في كل معيار', null, subjectReport(results)),
     panel('سجل الاختبارات', null, resultsTable(results, { showStudent: false })),
+    me.schoolId ? null : await joinCodePanel(me),
     await parentLinkPanel(me));
+}
+
+// ---------- الانضمام إلى مدرسة ----------
+// المعلم أو الطالب غير المرتبط بمدرسة: ينشئ رمزاً ويعطيه لإدارة مدرسته لتضمّه إليها
+async function joinCodePanel(me) {
+  let codes;
+  try { codes = await list(F.query(col('joinCodes'), F.where('userId', '==', me.uid))); }
+  catch (e) { console.warn('join codes unavailable', e); return null; }
+  const box = h('div');
+  const draw = () => {
+    const live = codes.filter(c => toDate(c.expiresAt) > new Date()).sort(byDateDesc)[0];
+    const gen = h('button', { type: 'button', class: 'btn btn--xs btn--primary', id: 'joinGen' }, live ? 'رمز جديد' : 'إنشاء رمز الانضمام');
+    gen.addEventListener('click', async () => {
+      gen.disabled = true;
+      try {
+        await Promise.all(codes.map(c => F.deleteDoc(F.doc(db, 'joinCodes', c.id)).catch(() => {})));
+        const id = newLinkCode(), expiresAt = new Date(Date.now() + LINK_DAYS * 864e5);
+        await F.setDoc(F.doc(db, 'joinCodes', id), { userId: me.uid, name: me.name || '', role: me.role, subject: me.subject || '', grade: me.grade || 0,
+          expiresAt: F.Timestamp.fromDate(expiresAt), createdAt: F.serverTimestamp() });
+        codes = [{ id, expiresAt, createdAt: new Date() }];
+        draw();
+      } catch (e) { console.error(e); alert(errorText(e)); gen.disabled = false; }
+    });
+    box.replaceChildren(
+      h('p', { class: 'muted' }, me.role === 'teacher'
+        ? 'أعطِ هذا الرمز لإدارة مدرستك؛ تدخله في لوحتها فتربطك بالمدرسة ويُفعَّل حسابك، ثم تربطك بطلابك. الرمز صالح ٧ أيام.'
+        : 'إذا طلبت مدرستك ضمّك إليها فأعطها هذا الرمز؛ تدخله في لوحتها فيتابع معلموك نتائجك. الرمز صالح ٧ أيام.'),
+      live ? h('div', { class: 'link-code' }, h('code', { dir: 'ltr', id: 'joinCode' }, live.id.replace(/(.{4})/, '$1-')), h('small', { class: 'muted' }, `صالح حتى ${dateText(live.expiresAt)}`)) : null,
+      h('div', { class: 'add-form__actions' }, gen));
+  };
+  draw();
+  return panel('🏫 الانضمام إلى مدرسة', null, box);
+}
+
+// المدرسة: إدخال رمز الانضمام لضمّ معلم أو طالب إليها
+function schoolJoinPanel(me, { guard, onJoined }) {
+  const input = h('input', { type: 'text', id: 'joinInput', dir: 'ltr', maxlength: 12, placeholder: 'مثال: ABCD-2345', autocomplete: 'off' });
+  const msg = h('p', { class: 'form__msg', role: 'status', 'aria-live': 'polite' });
+  const preview = h('div');
+  const find = h('button', { type: 'button', class: 'btn btn--primary', id: 'joinFind' }, 'تحقق من الرمز');
+  const say = (t, cls = '') => { msg.textContent = t; msg.className = 'form__msg ' + cls; };
+  find.addEventListener('click', async () => {
+    const code = normCode(input.value);
+    preview.replaceChildren();
+    if (code.length < 8) return say('الرمز يتكون من ٨ أحرف وأرقام. تأكد منه.', 'err');
+    find.disabled = true; say('جارٍ التحقق…');
+    let c = null;
+    try { const snap = await F.getDoc(F.doc(db, 'joinCodes', code)); c = snap.exists() ? snap.data() : null; }
+    catch (e) { console.warn(e); }
+    find.disabled = false;
+    if (!c) return say('الرمز غير صحيح. اطلب من المعلم أو الطالب رمزاً جديداً من حسابه.', 'err');
+    if (toDate(c.expiresAt) <= new Date()) return say('انتهت صلاحية الرمز. اطلب رمزاً جديداً.', 'err');
+    say('');
+    const detail = c.role === 'teacher' ? `معلم ${SUBJECTS[c.subject] || ''}` : `طالب ${gradeText(c.grade)}`;
+    const ok = h('button', { type: 'button', class: 'btn btn--ok', id: 'joinConfirm' }, `ضمّ ${c.name} إلى المدرسة`);
+    ok.addEventListener('click', async () => {
+      const block = c.role === 'student' && guard ? guard(1) : null;
+      if (block) return say(block, 'err');
+      ok.disabled = true; say('جارٍ الربط…');
+      try {
+        await F.updateDoc(F.doc(db, 'users', c.userId), { schoolId: me.uid, schoolName: me.schoolName, city: me.city || '', status: 'active', joinCode: code });
+        const snap = await F.getDoc(F.doc(db, 'users', c.userId));
+        say(`✔ تم ضمّ ${c.name} إلى المدرسة${c.role === 'teacher' ? '، وفُعّل حسابه. اربطه الآن بطلابه من قسم «المعلمون وربطهم بالطلاب».' : '.'}`, 'ok');
+        input.value = ''; preview.replaceChildren();
+        onJoined({ id: c.userId, ...snap.data() });
+      } catch (e) {
+        console.error(e); ok.disabled = false;
+        say(e.code === 'permission-denied' ? 'تعذّر الربط: الحساب مرتبط بمدرسة أخرى، أو انتهى اشتراك المدرسة.' : errorText(e), 'err');
+      }
+    });
+    preview.replaceChildren(h('div', { class: 'notice notice--ok' }, h('b', null, c.name), ' — ', detail, h('div', { class: 'add-form__actions' }, ok)));
+  });
+  return panel('🔗 ضمّ معلم أو طالب برمز الانضمام', null,
+    h('p', { class: 'muted' }, 'لا تظهر المدارس عند التسجيل. يسجّل المعلم حسابه، ثم يعطيك «رمز الانضمام» من لوحة التحكم في حسابه؛ أدخله هنا لتربطه بالمدرسة ويُفعَّل حسابه.'),
+    h('div', { class: 'add-form' }, h('label', null, 'رمز الانضمام', input), h('div', { class: 'add-form__actions' }, find, msg), preview));
 }
 
 // ---------- ربط المعلم بطلابه (للمدرسة) ----------
@@ -949,6 +1025,8 @@ async function schoolView(me) {
     h('b', null, 'هذه الميزة تحتاج تحديث قواعد الأمان في Firebase.'),
     h('p', null, 'اطلب من مدير المنصة نشر النسخة الجديدة من ملف firestore.rules، ثم حدّث الصفحة.')));
 
+  const joinPanel = schoolJoinPanel(me, { guard: n => planBlock(plan(), studentsNow(), n),
+    onJoined: u => { members.push(u); setTimeout(render, 1500); } });
   const render = () => {
     const teachers = members.filter(m => m.role === 'teacher');
     const students = members.filter(m => m.role === 'student');
@@ -984,6 +1062,7 @@ async function schoolView(me) {
         ['الاسم', m => m.name], ['النوع', m => ROLES[m.role]], ['المادة', m => SUBJECTS[m.subject] || '—'],
         ['البريد', m => h('span', { dir: 'ltr' }, m.email)], ['التاريخ', m => dateText(m.createdAt)], ['الإجراء', m => statusActions(m, render)]
       ], pending)) : null,
+      joinPanel,
       tp ? tp.node : rulesNotice('إنشاء اختبارات المدرسة وتصحيحها'),
       advisorPanel({ scope: 'school', me, results, students, teachers, tests: tests || [], schoolName: me.schoolName, onRemedial: tp ? tp.prefill : null, getToken }),
       skillsPanel(results, students, { title: 'المهارات التي تحتاج إلى تحسين في المدرسة', onRemedial: tp ? tp.prefill : null, onReport: report, schoolName: me.schoolName }),
@@ -1236,6 +1315,11 @@ if (!configured) {
     if (!me.hasProfile) {
       return show(message('⚠️', 'لم يكتمل إنشاء حسابك',
         'تم إنشاء حساب الدخول لكن تعذّر حفظ بياناتك. تواصل مع إدارة المنصة لإكمال التسجيل.'));
+    }
+    if (me.role === 'teacher' && !me.schoolId && me.status !== 'suspended') {
+      return show(message('🏫', 'اربط حسابك بمدرستك',
+        'أنشئ «رمز الانضمام» وأعطه لإدارة مدرستك؛ تدخله في لوحتها فيُفعَّل حسابك وتربطك بطلابك. يمكنك في الأثناء التدرّب على الاختبارات المحاكية.',
+        h('a', { class: 'btn btn--ghost', href: 'index.html#practice' }, 'تدرّب الآن')), await joinCodePanel(me));
     }
     if (me.status === 'pending') {
       return show(message('⏳', 'حسابك بانتظار الموافقة',
