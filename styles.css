@@ -1135,3 +1135,16 @@ button.cr__tile:hover { border-color: var(--gold); transform: translateY(-2px); 
 .cr__table summary { cursor: pointer; color: var(--muted); font-weight: 700; }
 @media (max-width: 1024px) { .cr__kpis { grid-template-columns: 1fr 1fr; } .cr__grid { grid-template-columns: 1fr; } }
 @media (max-width: 560px) { .cr__kpis { grid-template-columns: 1fr; } .cr__body, .cr__head { padding: 16px; } .cr__tile--hero .cr__value { font-size: 2.6rem; } .cr__meter { grid-template-columns: 74px 1fr auto; } }
+
+/* ---------- ملف الصف ---------- */
+.cf__tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.cf__tabs .filter { font-size: .95rem; padding: 7px 16px; }
+.cf__tabs .filter small { opacity: .75; font-size: .8em; }
+.cf__body { display: grid; gap: 14px; }
+.cf__content { display: grid; gap: 12px; min-width: 0; }
+.cf__content > h3 { margin: 10px 0 0; font-size: 1.05rem; }
+.cf__title { display: none; }
+#printArea .cf__title { display: block; }
+.cf__actions { flex-wrap: wrap; }
+.cf .stat-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 560px) { .cf .stat-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cf .stat-card { padding: 12px; gap: 10px; } }

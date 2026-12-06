@@ -1,10 +1,10 @@
 // لوحة التحكم: واجهة مختلفة لكل دور (طالب، معلم، مدرسة، مدير النظام)
-import { auth, configured, db, F, onUser, logout, errorText, createAccount, changePassword, USER_DOMAIN, usernameOf } from './fb.js?v=202612061746';
-import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, WHATSAPP, planState, LINK_DAYS, newLinkCode, normCode, linkChild } from './ui.js?v=202612061746';
-import { pickQuestions, availableCount } from './exam-common.js?v=202612061746';
-import { readNoorFile, nameKey } from './noor.js?v=202612061746';
-import { advisorPanel } from './advisor.js?v=202612061746';
-import { commandRoom } from './command-room.js?v=202612061746';
+import { auth, configured, db, F, onUser, logout, errorText, createAccount, changePassword, USER_DOMAIN, usernameOf } from './fb.js?v=202612061856';
+import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, WHATSAPP, planState, LINK_DAYS, newLinkCode, normCode, linkChild } from './ui.js?v=202612061856';
+import { pickQuestions, availableCount } from './exam-common.js?v=202612061856';
+import { readNoorFile, nameKey } from './noor.js?v=202612061856';
+import { advisorPanel } from './advisor.js?v=202612061856';
+import { commandRoom } from './command-room.js?v=202612061856';
 const getToken = () => auth.currentUser.getIdToken();
 
 const BANK = window.NAFES_BANK || {};
@@ -625,15 +625,15 @@ function testsPanel(me, students, tests, results, onChange, { title: panelTitle 
   const node = panel(panelTitle, null, locked ? h('div', { class: 'notice notice--warn' }, h('b', null, locked)) : null, details, listBox);
 
   // اختبار علاجي جاهز: يملأ النموذج بالمادة والصف والمعيار والطلاب المحددين
-  const prefill = ({ subject, grade: g, domain: d, studentIds }) => {
+  const prefill = ({ subject, grade: g, domain: d, studentIds, title: t, note }) => {
     subj.value = subject; fillGrade(); grade.value = String(g); fillDomain(); domain.value = d;
     if (teacherPick) teacherPick.value = '';
     fillStudents();
     if (studentIds && studentIds.length) box.querySelectorAll('input[data-uid]').forEach(c => { c.checked = studentIds.includes(c.dataset.uid); });
-    title.value = `اختبار علاجي: ${domainName(subject, d)} — الصف ${GRADES[g]}`; title.dataset.touched = '1';
+    title.value = t || `اختبار علاجي: ${domainName(subject, d)} — الصف ${GRADES[g]}`; title.dataset.touched = '1';
     update();
     details.open = true;
-    msg.textContent = 'جُهّز اختبار علاجي للطلاب الذين يحتاجون دعماً في هذا المعيار. راجع الإعدادات ثم اضغط «إنشاء الاختبار».';
+    msg.textContent = note || 'جُهّز اختبار علاجي للطلاب الذين يحتاجون دعماً في هذا المعيار. راجع الإعدادات ثم اضغط «إنشاء الاختبار».';
     msg.className = 'form__msg ok';
     details.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
@@ -766,6 +766,102 @@ function schoolTestsPanel(tests, results, me) {
   ], rows.sort(byDateDesc), 'لم ينشئ المعلمون اختبارات بعد.'));
 }
 
+// ---------- ملف الصف: كل ما يخص الصف في مكان واحد ----------
+let classTab = null;
+function classFilePanel({ me, students, results, tests, teachers = null, onRemedial, onReport, onAdvisor }) {
+  const scope = me.role === 'school' ? 'المدرسة' : 'طلابي';
+  const B = window.NAFES_BANK || {};
+  const grades = Object.keys(GRADES).map(Number);
+  const count = g => students.filter(st => st.grade === g).length + results.filter(r => gradeOfResult(r) === g).length + (tests || []).filter(t => t.grade === g).length;
+  if (classTab == null) {
+    try { classTab = Number(localStorage.getItem('mt-class-tab')) || null; } catch (e) { /* غير متاح */ }
+    if (!grades.includes(classTab)) classTab = grades.find(g => count(g)) || grades[0];
+  }
+  const body = h('div', { class: 'cf__body' });
+  const tabs = h('div', { class: 'cf__tabs', role: 'tablist' });
+  const draw = () => {
+    const g = classTab;
+    tabs.replaceChildren(...grades.map(x => h('button', { type: 'button', role: 'tab', class: 'filter' + (x === g ? ' is-active' : ''), 'aria-selected': String(x === g), 'data-grade': x,
+      onclick: () => { classTab = x; try { localStorage.setItem('mt-class-tab', String(x)); } catch (e) { /* غير متاح */ } draw(); } },
+      'الصف ' + GRADES[x], h('small', null, fmt(` (${students.filter(st => st.grade === x).length})`)))));
+    const sts = students.filter(st => st.grade === g);
+    const rs = results.filter(r => gradeOfResult(r) === g).sort(byDateDesc);
+    const ts = (tests || []).filter(t => t.grade === g).sort(byDateDesc);
+    const rows = studentRows(sts, rs);
+    const active = rows.filter(r => r.tests).length;
+    const needs = rows.filter(r => r.avg != null && r.avg < 60);
+    // أضعف المعايير في الصف عبر كل المواد
+    const weak = [];
+    Object.keys(SUBJECTS).forEach(sj => {
+      const srs = rs.filter(r => r.subject === sj);
+      Object.entries(tally(srs, 'byDomain')).forEach(([d, v]) => {
+        if (v.n < 2) return;
+        const p = rate(v);
+        if (p >= 80) return;
+        const per = {};
+        srs.forEach(r => { const x = (r.byDomain || {})[d]; if (x) { per[r.uid] = per[r.uid] || { ok: 0, n: 0 }; per[r.uid].ok += x.ok; per[r.uid].n += x.n; } });
+        weak.push({ sj, d, p, ids: Object.entries(per).filter(([, x]) => x.ok / x.n < 0.6).map(([u]) => u) });
+      });
+    });
+    weak.sort((a, b) => a.p - b.p);
+    const subjFor = [me.subject, ...Object.keys(SUBJECTS)].find(sj => sj && B[sj] && B[sj].items.some(q => q.g === g));
+    const newTest = onRemedial && subjFor ? h('button', { type: 'button', class: 'btn btn--xs btn--primary', 'data-act': 'new-test', onclick: () => onRemedial({ subject: subjFor, grade: g, domain: 'all',
+      title: `اختبار ${SUBJECTS[subjFor]} — الصف ${GRADES[g]}`, note: `جُهّز اختبار لطلاب الصف ${GRADES[g]}. اختر المادة والمعيار وعدد الأسئلة ثم اضغط «إنشاء الاختبار».` }) }, '➕ اختبار جديد لهذا الصف') : null;
+    const csv = () => downloadCSV(`class-${g}-results.csv`, [
+      ['الطالب', 'المادة', 'الدرجة', 'عدد الأسئلة', 'النسبة', 'التاريخ'],
+      ...rs.map(r => [r.studentName, SUBJECTS[r.subject] || r.subject, r.score, r.total, r.pct, dateText(r.createdAt)])]);
+    const content = h('div', { class: 'cf__content' },
+      h('h3', { class: 'cf__title' }, `ملف الصف ${GRADES[g]} — ${me.schoolName || ''}`),
+      statCards([['🎒', 'الطلاب', sts.length], ['✅', 'تدرّبوا أو اختبروا', active], ['📊', 'متوسط الصف', pctText(avg(rs))],
+        ['🗂', 'الاختبارات', ts.length], ['📝', 'النتائج', rs.length], ['🛟', 'يحتاجون إلى تدخل', needs.length]]),
+      h('h3', null, 'مستوى الصف في كل مادة ومعيار'),
+      subjectReport(rs),
+      h('h3', null, 'المعايير التي تحتاج إلى تحسين'),
+      table([
+        ['المعيار', w => domainName(w.sj, w.d)], ['المادة', w => SUBJECTS[w.sj]], ['الإتقان', w => pctB(w.p)], ['المستوى', w => levelBadge(w.p)],
+        ['طلاب دون ٦٠٪', w => fmt(w.ids.length)],
+        ['', w => onRemedial ? h('button', { type: 'button', class: 'btn btn--xs btn--primary', onclick: () => onRemedial({ subject: w.sj, grade: g, domain: w.d, studentIds: w.ids }) }, '🎯 اختبار علاجي') : '']
+      ], weak.slice(0, 8), rs.length ? 'كل المعايير متقنة (٨٠٪ فأكثر). أحسنتم!' : 'يظهر التحليل بعد تصحيح أول اختبار لهذا الصف.'),
+      h('h3', null, 'اختبارات الصف'),
+      table([
+        ['الاختبار', t => h('b', null, t.title)], ['المادة', t => SUBJECTS[t.subject] || ''], ['أنشأه', t => t.ownerName || '—'],
+        ['المصحَّح', t => fmt(`${results.filter(r => r.testId === t.id).length} من ${(t.studentIds || []).length}`)],
+        ['المتوسط', t => pctB(avg(results.filter(r => r.testId === t.id)))], ['التاريخ', t => dateText(t.createdAt)],
+        ['', t => h('div', { class: 'row-actions' },
+          h('a', { class: 'btn btn--xs btn--ghost', href: `exam-print.html?id=${encodeURIComponent(t.id)}` }, '🖨 طباعة'),
+          h('a', { class: 'btn btn--xs btn--ghost', href: `exam-grade.html?id=${encodeURIComponent(t.id)}` }, '📊 التصحيح والتحليل'))]
+      ], ts, 'لا توجد اختبارات لهذا الصف بعد.'),
+      h('h3', null, 'طلاب الصف'),
+      table([
+        ['الطالب', st => st.name],
+        ...(teachers ? [['المعلمون', st => teachers.filter(t => taughtBy(st, t.id)).map(t => t.name).join('، ') || h('span', { class: 'muted' }, 'غير مرتبط')]] : []),
+        ['الاختبارات', st => fmt(st.tests)], ['المتوسط', st => pctB(st.avg)], ['المستوى', st => levelBadge(st.avg)],
+        ['آخر نشاط', st => st.last ? dateText(st.last) : h('span', { class: 'badge badge--pending' }, 'لا نشاط')],
+        ['', st => onReport ? h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: () => onReport(st) }, '📄 التقرير') : '']
+      ], rows.sort((a, b) => (a.avg ?? 101) - (b.avg ?? 101) || a.name.localeCompare(b.name, 'ar')), `لا يوجد طلاب في هذا الصف ضمن ${scope}.`),
+      h('h3', null, 'أحدث نتائج الصف'),
+      resultsTable(rs.slice(0, 15)));
+    body.replaceChildren(
+      h('div', { class: 'row-actions cf__actions' }, newTest,
+        onAdvisor && rs.length ? h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: () => onAdvisor(g) }, '🧭 المستشار التربوي لهذا الصف') : null,
+        h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: () => printReport(content) }, '🖨 طباعة ملف الصف'),
+        rs.length ? h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: csv }, 'تصدير CSV') : null),
+      content);
+  };
+  draw();
+  const node = panel('📚 ملف الصف', null, h('p', { class: 'muted' }, 'كل ما يخص الصف في مكان واحد: تحليله، واختباراته، وطلابه، ونتائجه. اختر الصف:'), tabs, body);
+  node.classList.add('cf');
+  return node;
+}
+
+// يفتح المستشار التربوي على صف معيّن
+const openAdvisorGrade = g => {
+  const a = document.querySelector('.advisor'); if (!a) return;
+  const gr = a.querySelector('#advGrade');
+  if (gr && [...gr.options].some(o => o.value === String(g))) { gr.value = String(g); gr.dispatchEvent(new Event('change')); }
+  a.scrollIntoView({ behavior: 'smooth', block: 'start' });
+};
+
 async function teacherView(me) {
   const sid = me.schoolId;
   // طلاب المعلم فقط: من ربطتهم المدرسة به، ومن أنشأ حساباتهم بنفسه
@@ -810,6 +906,7 @@ async function teacherView(me) {
         ['📊', 'متوسط طلابي', pctText(avg(myResults))]]),
       !students.length ? h('div', { class: 'notice' }, h('b', null, 'لا يوجد طلاب مرتبطون بك بعد.'),
         h('p', null, 'تربط إدارة المدرسة طلاب فصولك بحسابك من لوحتها (قسم «المعلمون» ← «ربط الطلاب»)، أو أضف طلابك بنفسك من قسم «إضافة طلابي». لا تظهر لك إلا نتائج طلابك.')) : null,
+      classFilePanel({ me, students, results: myResults, tests: tests || [], onRemedial: tp ? tp.prefill : null, onReport: report, onAdvisor: openAdvisorGrade }),
       tp ? tp.node : null,
       advisorPanel({ scope: 'teacher', me, results: myResults, students, tests: tests || [], schoolName: me.schoolName, onRemedial: tp ? tp.prefill : null, getToken }),
       skillsPanel(myResults, students, { title: 'المهارات التي يحتاج طلابي إلى تحسينها', onRemedial: tp ? tp.prefill : null, onReport: report, schoolName: me.schoolName }),
@@ -1055,6 +1152,7 @@ async function schoolView(me) {
         onOpenAdvisor: (s, g) => { const a = document.querySelector('.advisor'); if (!a) return; const sj = a.querySelector('#advSubject'), gr = a.querySelector('#advGrade');
           sj.value = s; sj.dispatchEvent(new Event('change')); gr.value = String(g); gr.dispatchEvent(new Event('change')); a.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
         scrollTo: k => { const t = [...document.querySelectorAll('.panel h2')].find(x => k === 'teachers' && /المعلمون وربطهم/.test(x.textContent)); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }),
+      classFilePanel({ me, students, results, tests: tests || [], teachers, onRemedial: tp ? tp.prefill : null, onReport: report, onAdvisor: openAdvisorGrade }),
       subscriptionPanel(schoolDoc, students.length, render),
       statCards([['👩‍🏫', 'المعلمون', teachers.length], ['🎒', 'الطلاب', students.length], ['🗂', 'الاختبارات المنشأة', tests ? tests.length : 0],
         ['📝', 'النتائج المصحّحة', results.length], ['📊', 'متوسط النتائج', pctText(avg(results))], ['⏳', 'طلبات معلّقة', pending.length]]),
