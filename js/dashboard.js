@@ -1,10 +1,12 @@
 // لوحة التحكم: واجهة مختلفة لكل دور (طالب، معلم، مدرسة، مدير النظام)
-import { auth, configured, db, F, onUser, logout, errorText, createAccount, changePassword, USER_DOMAIN, usernameOf } from './fb.js?v=202612062034';
-import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, WHATSAPP, planState, LINK_DAYS, newLinkCode, normCode, linkChild } from './ui.js?v=202612062034';
-import { pickQuestions, availableCount } from './exam-common.js?v=202612062034';
-import { readNoorFile, nameKey } from './noor.js?v=202612062034';
-import { advisorPanel } from './advisor.js?v=202612062034';
-import { commandRoom } from './command-room.js?v=202612062034';
+import { auth, configured, db, F, onUser, logout, errorText, createAccount, changePassword, USER_DOMAIN, usernameOf } from './fb.js?v=202612062052';
+import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, WHATSAPP, planState, LINK_DAYS, newLinkCode, normCode, linkChild } from './ui.js?v=202612062052';
+import { pickQuestions, availableCount } from './exam-common.js?v=202612062052';
+import { readNoorFile, nameKey } from './noor.js?v=202612062052';
+import { advisorPanel } from './advisor.js?v=202612062052';
+import { commandRoom } from './command-room.js?v=202612062052';
+import { weeklyDialog } from './weekly.js?v=202612062052';
+import { questionStates, mistakesOf, challengeStreak } from './progress.js?v=202612062052';
 const getToken = () => auth.currentUser.getIdToken();
 
 const BANK = window.NAFES_BANK || {};
@@ -162,12 +164,38 @@ function subjectReport(results) {
   }));
 }
 
+const MODE_NAMES = { challenge: '⚡ تحدي', adaptive: '🎯 تكيفي', mistakes: '📒 دفتر الأخطاء' };
+
+// الطالب: التحدي اليومي، ودفتر الأخطاء، والاختبار التكيفي، والتقرير الأسبوعي
+function dailyPanel(me, results, tests) {
+  const st = challengeStreak(results);
+  const mist = mistakesOf(questionStates(results, tests));
+  const g = GRADES[me.grade] ? `&g=${me.grade}` : '';
+  const bySubj = Object.keys(SUBJECTS).map(s => [s, mist.filter(m => m.subject === s).length]).filter(x => x[1]);
+  const lastAd = results.filter(r => r.mode === 'adaptive').sort(byDateDesc)[0];
+  const tile = (cls, icon, title, value, text, href, btn) => h('div', { class: 'daily__tile ' + cls },
+    h('span', { class: 'daily__icon' }, icon), h('b', null, title), h('strong', null, value), h('p', { class: 'muted' }, text),
+    h('a', { class: 'btn btn--xs btn--primary', href }, btn));
+  return panel('⚡ تدريبك اليومي', h('div', { class: 'panel__actions' },
+      h('button', { type: 'button', class: 'btn btn--xs btn--ghost', id: 'weeklyBtn', onclick: () => weeklyDialog(me, results, { schoolName: me.schoolName || '' }) }, '📅 تقريري الأسبوعي لأسرتي')),
+    h('div', { class: 'daily' },
+      tile('daily__tile--fire', '🔥', 'تحدي ٥ دقائق', st.streak ? `سلسلة ${fmt(st.streak)}` : 'ابدأ اليوم',
+        st.today ? 'أنجزت تحدي اليوم ✔ عُد غداً لتزيد سلسلتك.' : st.streak ? 'أكمل تحدي اليوم لتحافظ على سلسلتك.' : 'خمس دقائق يومياً من الأسئلة السريعة.',
+        `index.html?mode=challenge${g}#practice`, st.today ? 'تحدٍّ آخر' : 'ابدأ التحدي'),
+      tile('daily__tile--book', '📒', 'دفتر أخطائي', qN(mist.length),
+        mist.length ? bySubj.map(([s, n]) => `${SUBJECTS[s]} ${fmt(n)}`).join(' · ') : 'لا توجد أخطاء محفوظة. كل سؤال تخطئ فيه يُجمع هنا.',
+        `index.html?mode=mistakes${bySubj[0] ? '&s=' + bySubj[0][0] : ''}#practice`, 'أعد حل أخطائي'),
+      tile('daily__tile--ad', '🎯', 'الاختبار التكيفي', lastAd ? pctText(lastAd.pct) : 'اعرف مستواك',
+        lastAd ? `آخر اختبار تكيفي: ${dateText(lastAd.createdAt)} في ${SUBJECTS[lastAd.subject] || ''}.` : 'تتغير صعوبة الأسئلة حسب إجاباتك.',
+        `index.html?mode=adaptive${g}#practice`, 'ابدأ')));
+}
+
 function resultsTable(results, { showStudent = true, showSchool = false, schools = {} } = {}) {
   const cols = [];
   if (showStudent) cols.push(['الطالب', r => r.studentName || '—'], ['الصف', r => gradeText(r.studentGrade)]);
   if (showSchool) cols.push(['المدرسة', r => (schools[r.schoolId] && schools[r.schoolId].name) || 'بدون مدرسة']);
   cols.push(
-    ['المادة', r => SUBJECTS[r.subject] || r.subject],
+    ['المادة', r => (SUBJECTS[r.subject] || r.subject) + (MODE_NAMES[r.mode] ? ' · ' + MODE_NAMES[r.mode] : '')],
     ['المعيار', r => r.domainFilter === 'all' ? 'جميع المعايير' : domainName(r.subject, r.domainFilter)],
     ['الدرجة', r => fmt(`${r.score} من ${r.total}`)],
     ['النسبة', r => h('b', { class: r.pct >= 80 ? 'ok' : r.pct >= 50 ? 'mid' : 'err' }, pctText(r.pct))],
@@ -211,6 +239,7 @@ async function studentView(me) {
       h('div', null, h('h1', null, `أهلاً ${me.name} 👋`), h('p', { class: 'muted' }, `الصف ${gradeText(me.grade)} · ${me.schoolName || 'حساب مستقل'}`)),
       h('a', { class: 'btn btn--primary', href: 'index.html#practice' }, 'تدرّب الآن')),
     statCards([['📝', 'اختبارات منجزة', results.length], ['📊', 'متوسط النسبة', pctText(avg(results))], ['🏆', 'أفضل نتيجة', pctText(best)], ['📌', 'اختبارات بانتظارك', pending]]),
+    dailyPanel(me, results, tests),
     tests.length ? panel('اختبارات من معلميك ومدرستك', null, table([
       ['الاختبار', t => t.title], ['المادة', t => SUBJECTS[t.subject] || ''], ['من', t => t.ownerName || '—'], ['الأسئلة', t => fmt(t.items.length)],
       ['النتيجة', t => done.has(t.id) ? h('b', { class: done.get(t.id).pct >= 80 ? 'ok' : done.get(t.id).pct >= 50 ? 'mid' : 'err' }, pctText(done.get(t.id).pct)) : h('span', { class: 'badge badge--pending' }, 'لم يُحل')],
@@ -552,7 +581,8 @@ async function parentView(me) {
       h('div', { class: 'panel__head' },
         h('div', null, h('h2', null, `🎓 ${s.name}`), h('p', { class: 'muted' }, [s.grade ? `الصف ${gradeText(s.grade)}` : '', s.schoolName || 'حساب مستقل'].filter(Boolean).join(' · '))),
         h('div', { class: 'panel__actions' },
-          h('button', { type: 'button', class: 'btn btn--xs btn--primary', onclick: () => reportDialog(s, rs, [], s.schoolName || '') }, '📄 التقرير الكامل'), unlink)),
+          h('button', { type: 'button', class: 'btn btn--xs btn--primary', onclick: () => weeklyDialog(s, rs, { schoolName: s.schoolName || '' }) }, '📅 التقرير الأسبوعي'),
+          h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: () => reportDialog(s, rs, [], s.schoolName || '') }, '📄 التقرير الكامل'), unlink)),
       statCards([['📝', 'الاختبارات', rs.length], ['📊', 'المتوسط', pctText(avg(rs))], ['🏆', 'أفضل نتيجة', pctText(best)], ['📅', 'اختبارات هذا الأسبوع', week]]),
       !rs.length ? h('div', { class: 'notice' }, h('b', null, 'لم يؤدِّ أي اختبار بعد.'), h('p', null, 'شجّعه على التدرّب من صفحة الاختبارات المحاكية، ولو ١٠ أسئلة يومياً.'))
         : h('div', { class: 'parent-tips' },
@@ -615,7 +645,7 @@ function reportDialog(s, rs, tests, schoolName) {
     subjectReport(rs),
     h('h3', null, 'سجل الاختبارات'),
     table([
-      ['الاختبار', r => r.testId ? (title(r.testId) || 'اختبار معلم') : 'تدريب ذاتي'],
+      ['الاختبار', r => r.testId ? (title(r.testId) || 'اختبار معلم') : (MODE_NAMES[r.mode] || 'تدريب ذاتي')],
       ['النوع', r => r.source === 'paper' ? 'ورقي' : r.testId ? 'إلكتروني' : 'تدريب'],
       ['المادة', r => SUBJECTS[r.subject] || r.subject],
       ['الدرجة', r => fmt(`${r.score} من ${r.total}`)],
@@ -625,6 +655,7 @@ function reportDialog(s, rs, tests, schoolName) {
   const dlg = h('dialog', { class: 'dlg dlg--wide' }, content,
     h('div', { class: 'add-form__actions' },
       h('button', { type: 'button', class: 'btn btn--primary', onclick: () => printReport(content) }, 'طباعة التقرير'),
+      h('button', { type: 'button', class: 'btn btn--ghost', onclick: () => { dlg.close(); weeklyDialog(s, rs, { schoolName }); } }, '📅 التقرير الأسبوعي للأسرة'),
       h('button', { type: 'button', class: 'btn btn--ghost', onclick: () => dlg.close() }, 'إغلاق')));
   dlg.addEventListener('close', () => dlg.remove());
   document.body.append(dlg);

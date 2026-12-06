@@ -210,14 +210,17 @@ service cloud.firestore {
     function resultKeys() {
       return ['uid', 'schoolId', 'studentName', 'studentGrade', 'subject', 'gradeFilter', 'domainFilter',
               'score', 'total', 'pct', 'byDomain', 'byLevel', 'durationSec', 'createdAt',
-              'testId', 'teacherId', 'source', 'answers', 'enteredBy'];
+              'testId', 'teacherId', 'source', 'answers', 'enteredBy', 'mode', 'wrong', 'right'];
     }
     function validScore() {
       return request.resource.data.keys().hasOnly(resultKeys())
         && request.resource.data.subject in ['math', 'reading', 'science']
         && request.resource.data.total is int && request.resource.data.total > 0 && request.resource.data.total <= 100
         && request.resource.data.score is int && request.resource.data.score >= 0 && request.resource.data.score <= request.resource.data.total
-        && request.resource.data.createdAt == request.time;
+        && request.resource.data.createdAt == request.time
+        && (!('mode' in request.resource.data) || request.resource.data.mode in ['mock', 'challenge', 'adaptive', 'mistakes'])
+        && (!('wrong' in request.resource.data) || (request.resource.data.wrong is list && request.resource.data.wrong.size() <= 100))
+        && (!('right' in request.resource.data) || (request.resource.data.right is list && request.resource.data.right.size() <= 100));
     }
     function testDoc(t) { return get(/databases/$(database)/documents/tests/$(t)).data; }
 
