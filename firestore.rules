@@ -103,7 +103,8 @@ service cloud.firestore {
         // المدرسة: قبول أو إيقاف معلميها وطلابها، وربط كل طالب بمعلميه، وتعديل الاسم والصف والفصل والمادة
         || (isRole('school') && resource.data.schoolId == request.auth.uid
             && resource.data.role in ['teacher', 'student']
-            && changedOnly(['status', 'teacherIds', 'section', 'name', 'grade', 'subject']) && request.resource.data.status in ['active', 'suspended']
+            && changedOnly(['status', 'teacherIds', 'section', 'name', 'grade', 'subject'])
+            && (request.resource.data.status in ['active', 'suspended'] || request.resource.data.status == resource.data.status)
             && validSection()
             && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 100
             && ((resource.data.role == 'student' && request.resource.data.grade in [3, 6, 9]
