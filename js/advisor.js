@@ -1,10 +1,10 @@
 // المستشار التربوي الذكي: يقرأ النتائج، ويحدد أسباب الضعف المحتملة بالأدلة، ويقترح إجراءات علاجية،
 // ويُعد خطة تحسين لكل معلم. يعمل محلياً بقواعد تربوية في المتصفح، ويمكنه (إن فُعّل) طلب تحليل أعمق
 // من نموذج Claude عبر خادم وسيط (ai-advisor/) يُرسَل إليه ملخص مجهول الهوية دون أسماء الطلاب.
-import { h, fmt, GRADES, SUBJECTS } from './ui.js?v=202612112056';
-import { questionMap, correctPos } from './exam-common.js?v=202612112056';
-import { NOTES, ACTIONS } from './library-content.js?v=202612112056';
-import { AI_ENDPOINT } from './ai-config.js?v=202612112056';
+import { h, fmt, GRADES, SUBJECTS } from './ui.js?v=202612112110';
+import { questionMap, correctPos } from './exam-common.js?v=202612112110';
+import { NOTES, ACTIONS } from './library-content.js?v=202612112110';
+import { AI_ENDPOINT } from './ai-config.js?v=202612112110';
 
 const BANK = window.NAFES_BANK || {};
 const LEVELS = { k: 'معرفة', a: 'تطبيق', r: 'استدلال' };

@@ -1,12 +1,12 @@
 // لوحة التحكم: واجهة مختلفة لكل دور (طالب، معلم، مدرسة، مدير النظام)
-import { auth, configured, db, F, onUser, logout, errorText, createAccount, changePassword, resetAccountPassword, USER_DOMAIN, usernameOf } from './fb.js?v=202612112056';
-import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, WHATSAPP, planState, LINK_DAYS, newLinkCode, normCode, linkChild } from './ui.js?v=202612112056';
-import { pickQuestions, availableCount } from './exam-common.js?v=202612112056';
-import { readNoorFile, nameKey } from './noor.js?v=202612112056';
-import { advisorPanel } from './advisor.js?v=202612112056';
-import { commandRoom } from './command-room.js?v=202612112056';
-import { weeklyDialog } from './weekly.js?v=202612112056';
-import { questionStates, mistakesOf, challengeStreak } from './progress.js?v=202612112056';
+import { auth, configured, db, F, onUser, logout, errorText, createAccount, changePassword, resetAccountPassword, USER_DOMAIN, usernameOf } from './fb.js?v=202612112110';
+import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, WHATSAPP, planState, LINK_DAYS, newLinkCode, normCode, linkChild } from './ui.js?v=202612112110';
+import { pickQuestions, availableCount } from './exam-common.js?v=202612112110';
+import { readNoorFile, nameKey } from './noor.js?v=202612112110';
+import { advisorPanel } from './advisor.js?v=202612112110';
+import { commandRoom } from './command-room.js?v=202612112110';
+import { weeklyDialog } from './weekly.js?v=202612112110';
+import { questionStates, mistakesOf, challengeStreak } from './progress.js?v=202612112110';
 const getToken = () => auth.currentUser.getIdToken();
 
 const BANK = window.NAFES_BANK || {};
@@ -494,7 +494,7 @@ function sectionsDialog(students, classMap, onDone) {
 }
 
 // المدرسة: تعديل حساب معلم أو طالب بعد إنشائه (الاسم، والصف والفصل أو المادة، وكلمة مرور جديدة)
-function editMemberDialog(m, { creds = [], classMap = {}, onDone }) {
+function editMemberDialog(m, { creds = [], classMap = {}, onDone, students = [] }) {
   const isStu = m.role === 'student';
   const cred = (creds || []).find(c => c.id === m.id);
   const managed = String(m.email || '').endsWith('@' + USER_DOMAIN);
@@ -508,6 +508,11 @@ function editMemberDialog(m, { creds = [], classMap = {}, onDone }) {
   pwOn.addEventListener('change', () => { pw.disabled = !pwOn.checked; if (pwOn.checked) pw.select(); });
   const msg = h('p', { class: 'form__msg', role: 'status', 'aria-live': 'polite' });
   const save = h('button', { type: 'submit', class: 'btn btn--primary', id: 'emSave' }, 'حفظ التعديلات');
+  let thenLink = false;
+  const linked = !isStu ? students.filter(st => taughtBy(st, m.id)) : [];
+  const linkBox = !isStu ? h('fieldset', { class: 'em-pw' }, h('legend', null, '🔗 طلاب المعلم'),
+      h('p', { class: 'muted' }, linked.length ? `مرتبط بـ ${sN(linked.length)}: ${linked.slice(0, 6).map(x => x.name).join('، ')}${linked.length > 6 ? '…' : ''}` : 'لم يُربط بأي طالب بعد.'),
+      h('div', null, h('button', { type: 'button', class: 'btn btn--xs btn--primary', id: 'emLink', onclick: () => { thenLink = true; form.requestSubmit(); } }, 'حفظ ثم ربط الطلاب'))) : null;
   const pwBox = cred
     ? h('fieldset', { class: 'em-pw' }, h('legend', null, '🔑 كلمة المرور'),
         h('p', { class: 'muted' }, 'اسم المستخدم: ', h('code', { dir: 'ltr' }, cred.username)),
@@ -520,6 +525,7 @@ function editMemberDialog(m, { creds = [], classMap = {}, onDone }) {
     h('label', null, 'الاسم', name),
     isStu ? h('div', { class: 'em-row' }, h('label', null, 'الصف', grade), h('label', null, 'الفصل', section)) : h('label', null, 'المادة', subject),
     isStu ? h('p', { class: 'hint' }, 'عند تغيير الصف أو الفصل يُربط الطالب بمعلمي فصله الجديد (إن كان الفصل مربوطاً بمعلمين)، ويُزال ربطه بمعلمي فصله السابق. نتائجه السابقة تبقى كما هي.') : null,
+    linkBox,
     pwBox,
     h('div', { class: 'add-form__actions' }, save, h('button', { type: 'button', class: 'btn btn--ghost', onclick: () => dlg.close() }, 'إلغاء')), msg);
   const dlg = h('dialog', { class: 'dlg', id: 'editMemberDlg' }, h('h2', null, `✏️ تعديل حساب ${isStu ? 'الطالب' : 'المعلم'}`), form);
@@ -559,8 +565,9 @@ function editMemberDialog(m, { creds = [], classMap = {}, onDone }) {
         Object.assign(cred, cu);
       }
       say(newPw ? `✔ حُفظت التعديلات. كلمة المرور الجديدة: ${newPw}` : '✔ حُفظت التعديلات.', 'ok');
+      if (thenLink) { dlg.close(); onDone && onDone(); linkStudentsDialog(m, students, onDone); return; }
       setTimeout(() => { dlg.close(); onDone && onDone(); }, newPw ? 1800 : 800);
-    } catch (err) { say(err.message && !err.code ? err.message : errorText(err), 'err'); save.disabled = false; }
+    } catch (err) { thenLink = false; say(err.message && !err.code ? err.message : errorText(err), 'err'); save.disabled = false; }
   });
   dlg.addEventListener('close', () => dlg.remove());
   document.body.append(dlg);
@@ -1391,7 +1398,7 @@ async function schoolView(me) {
   const joinPanel = schoolJoinPanel(me, { guard: n => planBlock(plan(), studentsNow(), n),
     onJoined: u => { members.push(u); setTimeout(render, 1500); } });
   const editBtn = m => h('button', { type: 'button', class: 'btn btn--xs btn--ghost', 'data-edit': m.id,
-    onclick: () => editMemberDialog(m, { creds, classMap: schoolDoc.classTeachers || {}, onDone: render }) }, '✏️ تعديل');
+    onclick: () => editMemberDialog(m, { creds, classMap: schoolDoc.classTeachers || {}, onDone: render, students: members.filter(x => x.role === 'student') }) }, '✏️ تعديل');
   const render = () => {
     const teachers = members.filter(m => m.role === 'teacher');
     const students = members.filter(m => m.role === 'student');
@@ -1440,7 +1447,7 @@ async function schoolView(me) {
       panel('أداء المدرسة حسب المعايير', null, subjectReport(results)),
       classesPanel(me, schoolDoc, students, teachers, render),
       panel('المعلمون وربطهم بالطلاب', null,
-        h('p', { class: 'muted' }, 'يرى كل معلم طلابه المرتبطين به فقط ونتائجهم. اضغط «ربط الطلاب» لتحديد الطلاب الذين يدرّسهم كل معلم؛ ويمكن ربط الطالب بأكثر من معلم.'),
+        h('p', { class: 'muted' }, 'يرى كل معلم طلابه المرتبطين به فقط ونتائجهم. اضغط «ربط الطلاب» لتحديد الطلاب الذين يدرّسهم كل معلم، ويمكن ربط الطالب بأكثر من معلم. ولتغيير مادة المعلم أو اسمه اضغط «✏️ تعديل».'),
         table([
         ['الاسم', m => m.name], ['المادة', m => SUBJECTS[m.subject] || '—'], ['اسم المستخدم / البريد', m => h('span', { dir: 'ltr' }, userId(m))],
         ['طلابه', m => fmt(students.filter(st => taughtBy(st, m.id)).length)],

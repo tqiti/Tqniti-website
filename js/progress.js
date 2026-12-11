@@ -1,6 +1,6 @@
 // تقدّم الطالب المشترك بين صفحة التدريب ولوحة التحكم:
 // دفتر الأخطاء (أسئلة أخطأ فيها ولم يُجب عنها صحيحة بعد)، وسلسلة أيام تحدي ٥ دقائق.
-import { questionMap, correctPos } from './exam-common.js?v=202612112056';
+import { questionMap, correctPos } from './exam-common.js?v=202612112110';
 
 const ms = r => { const t = r.createdAt; return t && t.toDate ? t.toDate().getTime() : t instanceof Date ? t.getTime() : (typeof t === 'number' ? t : Date.now()); };
 

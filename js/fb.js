@@ -1,5 +1,5 @@
 // تهيئة Firebase ودوال مشتركة للمصادقة وقاعدة البيانات
-import { firebaseConfig } from '../firebase-config.js?v=202612112056';
+import { firebaseConfig } from '../firebase-config.js?v=202612112110';
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 

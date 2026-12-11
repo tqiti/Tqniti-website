@@ -1,6 +1,6 @@
 // الصفحة الرئيسية: تحديث أزرار الدخول، وحفظ نتائج الطالب المسجّل، وتحميل تقدمه (دفتر الأخطاء وسلسلة التحدي)
-import { configured, onUser, db, F } from './fb.js?v=202612112056';
-import { questionStates, dayKey } from './progress.js?v=202612112056';
+import { configured, onUser, db, F } from './fb.js?v=202612112110';
+import { questionStates, dayKey } from './progress.js?v=202612112110';
 
 const NEW_KEYS = ['mode', 'wrong', 'right'];
 
