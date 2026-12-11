@@ -100,11 +100,16 @@ service cloud.firestore {
       allow update: if
         // المدير: تغيير الدور والحالة لأي مستخدم
         (isAdmin() && changedOnly(['role', 'status']) && request.resource.data.role in ['student', 'teacher', 'school', 'admin'])
-        // المدرسة: قبول أو إيقاف معلميها وطلابها، وربط كل طالب بمعلميه
+        // المدرسة: قبول أو إيقاف معلميها وطلابها، وربط كل طالب بمعلميه، وتعديل الاسم والصف والفصل والمادة
         || (isRole('school') && resource.data.schoolId == request.auth.uid
             && resource.data.role in ['teacher', 'student']
-            && changedOnly(['status', 'teacherIds', 'section']) && request.resource.data.status in ['active', 'suspended']
+            && changedOnly(['status', 'teacherIds', 'section', 'name', 'grade', 'subject']) && request.resource.data.status in ['active', 'suspended']
             && validSection()
+            && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 100
+            && ((resource.data.role == 'student' && request.resource.data.grade in [3, 6, 9]
+                  && request.resource.data.get('subject', '') == resource.data.get('subject', ''))
+                || (resource.data.role == 'teacher' && request.resource.data.subject in ['math', 'reading', 'science']
+                  && request.resource.data.get('grade', 0) == resource.data.get('grade', 0)))
             && (resource.data.role == 'student' || !('teacherIds' in request.resource.data))
             && request.resource.data.get('teacherIds', []) is list && request.resource.data.get('teacherIds', []).size() <= 20)
         // المدرسة: ضم معلم أو طالب مستقل إليها برمز انضمام أنشأه من حسابه
@@ -176,7 +181,11 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && getAfter(/databases/$(database)/documents/users/$(uid)).data.schoolId == request.auth.uid
         && getAfter(/databases/$(database)/documents/users/$(uid)).data.username == request.resource.data.username;
-      allow update: if false;
+      // المدرسة: تحديث بطاقة الدخول بعد تعديل الحساب أو تعيين كلمة مرور جديدة
+      allow update: if isRole('school') && resource.data.schoolId == request.auth.uid
+        && changedOnly(['password', 'name', 'grade', 'subject'])
+        && request.resource.data.password is string && request.resource.data.password.size() >= 6 && request.resource.data.password.size() <= 64
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 100;
       allow delete: if signedIn() && (request.auth.uid == uid || isAdmin()
         || (isRole('school') && resource.data.schoolId == request.auth.uid));
     }

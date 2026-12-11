@@ -1240,3 +1240,13 @@ button.cr__tile:hover { border-color: var(--gold); transform: translateY(-2px); 
   .quiz__level--mid { color: #fcd34d !important; }
   .quiz__level--low { color: #fca5a5 !important; }
 }
+
+/* تعديل حساب معلم أو طالب من لوحة المدرسة */
+.em-form { display: grid; gap: 12px; min-width: min(460px, 100%); }
+.em-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.em-pw { border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; display: grid; gap: 8px; }
+.em-pw p { margin: 0; }
+.em-pw legend { padding: 0 6px; font-weight: 700; }
+.em-pw input[type=text]:disabled { opacity: .5; }
+.em-note { background: var(--bg-alt); border-radius: 10px; padding: 8px 12px; }
+@media (max-width: 520px) { .em-row { grid-template-columns: 1fr; } }

@@ -1,12 +1,12 @@
 // لوحة التحكم: واجهة مختلفة لكل دور (طالب، معلم، مدرسة، مدير النظام)
-import { auth, configured, db, F, onUser, logout, errorText, createAccount, changePassword, USER_DOMAIN, usernameOf } from './fb.js?v=202612062052';
-import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, WHATSAPP, planState, LINK_DAYS, newLinkCode, normCode, linkChild } from './ui.js?v=202612062052';
-import { pickQuestions, availableCount } from './exam-common.js?v=202612062052';
-import { readNoorFile, nameKey } from './noor.js?v=202612062052';
-import { advisorPanel } from './advisor.js?v=202612062052';
-import { commandRoom } from './command-room.js?v=202612062052';
-import { weeklyDialog } from './weekly.js?v=202612062052';
-import { questionStates, mistakesOf, challengeStreak } from './progress.js?v=202612062052';
+import { auth, configured, db, F, onUser, logout, errorText, createAccount, changePassword, resetAccountPassword, USER_DOMAIN, usernameOf } from './fb.js?v=202612112056';
+import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, WHATSAPP, planState, LINK_DAYS, newLinkCode, normCode, linkChild } from './ui.js?v=202612112056';
+import { pickQuestions, availableCount } from './exam-common.js?v=202612112056';
+import { readNoorFile, nameKey } from './noor.js?v=202612112056';
+import { advisorPanel } from './advisor.js?v=202612112056';
+import { commandRoom } from './command-room.js?v=202612112056';
+import { weeklyDialog } from './weekly.js?v=202612112056';
+import { questionStates, mistakesOf, challengeStreak } from './progress.js?v=202612112056';
 const getToken = () => auth.currentUser.getIdToken();
 
 const BANK = window.NAFES_BANK || {};
@@ -491,6 +491,81 @@ function sectionsDialog(students, classMap, onDone) {
   dlg.addEventListener('close', () => dlg.remove());
   document.body.append(dlg);
   dlg.showModal();
+}
+
+// المدرسة: تعديل حساب معلم أو طالب بعد إنشائه (الاسم، والصف والفصل أو المادة، وكلمة مرور جديدة)
+function editMemberDialog(m, { creds = [], classMap = {}, onDone }) {
+  const isStu = m.role === 'student';
+  const cred = (creds || []).find(c => c.id === m.id);
+  const managed = String(m.email || '').endsWith('@' + USER_DOMAIN);
+  const opt = (v, t, sel) => h('option', { value: String(v), selected: !!sel }, t);
+  const name = h('input', { type: 'text', id: 'emName', value: m.name || '', maxlength: 100, required: true });
+  const grade = isStu ? h('select', { id: 'emGrade' }, Object.entries(GRADES).map(([g, t]) => opt(g, t, Number(g) === m.grade))) : null;
+  const section = isStu ? h('input', { type: 'text', id: 'emSection', value: normSection(m.section), maxlength: 10, placeholder: 'مثل ١ أو أ (اختياري)' }) : null;
+  const subject = !isStu ? h('select', { id: 'emSubject' }, Object.entries(SUBJECTS).map(([k, t]) => opt(k, t, k === m.subject))) : null;
+  const pwOn = h('input', { type: 'checkbox', id: 'emPwOn' });
+  const pw = h('input', { type: 'text', id: 'emPw', dir: 'ltr', value: genPassword(), minlength: 6, maxlength: 64, disabled: true });
+  pwOn.addEventListener('change', () => { pw.disabled = !pwOn.checked; if (pwOn.checked) pw.select(); });
+  const msg = h('p', { class: 'form__msg', role: 'status', 'aria-live': 'polite' });
+  const save = h('button', { type: 'submit', class: 'btn btn--primary', id: 'emSave' }, 'حفظ التعديلات');
+  const pwBox = cred
+    ? h('fieldset', { class: 'em-pw' }, h('legend', null, '🔑 كلمة المرور'),
+        h('p', { class: 'muted' }, 'اسم المستخدم: ', h('code', { dir: 'ltr' }, cred.username)),
+        h('p', { class: 'muted' }, 'كلمة المرور الحالية: ', h('code', { dir: 'ltr' }, cred.password)),
+        h('label', { class: 'check-line' }, pwOn, 'تعيين كلمة مرور جديدة (مثلاً إذا نسيها صاحب الحساب)'), pw)
+    : h('p', { class: 'muted em-note' }, managed
+        ? '🔑 غيّر صاحب الحساب كلمة مروره الأولية، لذلك لا تستطيع المدرسة رؤيتها أو تغييرها. يغيّرها هو من زر «كلمة المرور» في لوحته.'
+        : '🔑 هذا الحساب مسجّل ببريد صاحبه، ويدير كلمة مروره بنفسه.');
+  const form = h('form', { class: 'add-form em-form' },
+    h('label', null, 'الاسم', name),
+    isStu ? h('div', { class: 'em-row' }, h('label', null, 'الصف', grade), h('label', null, 'الفصل', section)) : h('label', null, 'المادة', subject),
+    isStu ? h('p', { class: 'hint' }, 'عند تغيير الصف أو الفصل يُربط الطالب بمعلمي فصله الجديد (إن كان الفصل مربوطاً بمعلمين)، ويُزال ربطه بمعلمي فصله السابق. نتائجه السابقة تبقى كما هي.') : null,
+    pwBox,
+    h('div', { class: 'add-form__actions' }, save, h('button', { type: 'button', class: 'btn btn--ghost', onclick: () => dlg.close() }, 'إلغاء')), msg);
+  const dlg = h('dialog', { class: 'dlg', id: 'editMemberDlg' }, h('h2', null, `✏️ تعديل حساب ${isStu ? 'الطالب' : 'المعلم'}`), form);
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const say = (t, cls = '') => { msg.textContent = t; msg.className = 'form__msg ' + cls; };
+    const nm = name.value.trim().replace(/\s+/g, ' ');
+    if (!nm) return say('اكتب الاسم.', 'err');
+    if (pwOn.checked && pw.value.trim().length < 6) return say('كلمة المرور ٦ أحرف على الأقل.', 'err');
+    const upd = { name: nm };
+    if (isStu) {
+      const g = Number(grade.value), sec = normSection(section.value);
+      upd.grade = g; upd.section = sec;
+      if (g !== m.grade || sec !== normSection(m.section)) {
+        const oldT = classMap[classKey(m.grade, m.section)] || [], newT = classMap[classKey(g, sec)] || [];
+        const ids = new Set(m.teacherIds || []);
+        oldT.filter(t => !newT.includes(t) && t !== m.teacherId).forEach(t => ids.delete(t));
+        newT.forEach(t => ids.add(t));
+        upd.teacherIds = [...ids].slice(0, 20);
+      }
+    } else upd.subject = subject.value;
+    save.disabled = true; say('جارٍ الحفظ…');
+    try {
+      const newPw = cred && pwOn.checked ? pw.value.trim() : null;
+      if (newPw && newPw !== cred.password) {
+        try { await resetAccountPassword(m.email, cred.password, newPw); }
+        catch (err) {
+          console.error(err);
+          throw new Error(/invalid-credential|wrong-password/.test(err.code || '') ? 'تعذّر تغيير كلمة المرور: يبدو أن صاحب الحساب غيّرها بنفسه.' : errorText(err));
+        }
+      }
+      await F.updateDoc(F.doc(db, 'users', m.id), upd);
+      Object.assign(m, upd);
+      if (cred) {
+        const cu = { name: nm, ...(isStu ? { grade: upd.grade } : { subject: upd.subject }), ...(newPw ? { password: newPw } : {}) };
+        await F.updateDoc(F.doc(db, 'credentials', m.id), cu).catch(err => console.warn('credentials not updated', err));
+        Object.assign(cred, cu);
+      }
+      say(newPw ? `✔ حُفظت التعديلات. كلمة المرور الجديدة: ${newPw}` : '✔ حُفظت التعديلات.', 'ok');
+      setTimeout(() => { dlg.close(); onDone && onDone(); }, newPw ? 1800 : 800);
+    } catch (err) { say(err.message && !err.code ? err.message : errorText(err), 'err'); save.disabled = false; }
+  });
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
+  name.focus();
 }
 
 // ---------- ولي الأمر ----------
@@ -1315,6 +1390,8 @@ async function schoolView(me) {
 
   const joinPanel = schoolJoinPanel(me, { guard: n => planBlock(plan(), studentsNow(), n),
     onJoined: u => { members.push(u); setTimeout(render, 1500); } });
+  const editBtn = m => h('button', { type: 'button', class: 'btn btn--xs btn--ghost', 'data-edit': m.id,
+    onclick: () => editMemberDialog(m, { creds, classMap: schoolDoc.classTeachers || {}, onDone: render }) }, '✏️ تعديل');
   const render = () => {
     const teachers = members.filter(m => m.role === 'teacher');
     const students = members.filter(m => m.role === 'student');
@@ -1333,7 +1410,8 @@ async function schoolView(me) {
         ['النوع', roleDetail],
         ['اسم المستخدم', c => h('code', { dir: 'ltr' }, c.username)],
         ['كلمة المرور', c => h('code', { dir: 'ltr' }, c.password)],
-        ['', c => h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: () => printCards([c], me.schoolName) }, 'طباعة')]
+        ['', c => h('div', { class: 'row-actions' }, h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: () => printCards([c], me.schoolName) }, 'طباعة'),
+          members.some(x => x.id === c.id) ? editBtn(members.find(x => x.id === c.id)) : null)]
       ], creds, 'لم تُنشأ حسابات من المدرسة بعد.')) : null;
 
     show(
@@ -1367,13 +1445,13 @@ async function schoolView(me) {
         ['الاسم', m => m.name], ['المادة', m => SUBJECTS[m.subject] || '—'], ['اسم المستخدم / البريد', m => h('span', { dir: 'ltr' }, userId(m))],
         ['طلابه', m => fmt(students.filter(st => taughtBy(st, m.id)).length)],
         ['الحالة', m => badge(m.status)],
-        ['الإجراء', m => h('div', { class: 'row-actions' }, h('button', { type: 'button', class: 'btn btn--xs btn--primary', onclick: () => linkStudentsDialog(m, students, render) }, '🔗 ربط الطلاب'), statusActions(m, render))]
+        ['الإجراء', m => h('div', { class: 'row-actions' }, h('button', { type: 'button', class: 'btn btn--xs btn--primary', onclick: () => linkStudentsDialog(m, students, render) }, '🔗 ربط الطلاب'), editBtn(m), statusActions(m, render))]
       ], teachers, 'لا يوجد معلمون بعد.')),
       panel('الطلاب', null, table([
         ['الاسم', s => s.name], ['الصف', s => gradeText(s.grade)], ['الفصل', s => normSection(s.section) ? fmt(normSection(s.section)) : '—'], ['اسم المستخدم / البريد', s => h('span', { dir: 'ltr' }, userId(s))],
         ['المعلمون', s => teachers.filter(t => taughtBy(s, t.id)).map(t => t.name).join('، ') || h('span', { class: 'muted' }, 'غير مرتبط')],
         ['الاختبارات', s => fmt(s.tests)], ['المتوسط', s => pctText(s.avg)],
-        ['الحالة', s => badge(s.status)], ['الإجراء', s => h('div', { class: 'row-actions' }, h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: () => report(s) }, '📄 التقرير'), statusActions(s, render))]
+        ['الحالة', s => badge(s.status)], ['الإجراء', s => h('div', { class: 'row-actions' }, h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: () => report(s) }, '📄 التقرير'), editBtn(members.find(x => x.id === s.id) || s), statusActions(s, render))]
       ], studentRows(students.slice().sort(bySection), results), 'لا يوجد طلاب بعد.')),
       panel('أحدث النتائج', h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: () => resultsCSV(results) }, 'تصدير CSV'),
         resultsTable(results.slice(0, 100))));

@@ -1,6 +1,6 @@
 // أدوات مشتركة للاختبارات: معرّفات الأسئلة، عرضها، التصحيح، ورقة الإجابة، وقراءتها آلياً من صورة.
 // لا تعتمد على Firebase حتى يمكن استخدامها واختبارها مستقلة.
-import { h, fmt, qN, GRADES, SUBJECTS } from './ui.js?v=202612062052';
+import { h, fmt, qN, GRADES, SUBJECTS } from './ui.js?v=202612112056';
 
 export const LETTERS = ['أ', 'ب', 'ج', 'د'];
 export const MAX_QUESTIONS = 40;

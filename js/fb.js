@@ -1,5 +1,5 @@
 // تهيئة Firebase ودوال مشتركة للمصادقة وقاعدة البيانات
-import { firebaseConfig } from '../firebase-config.js?v=202612062052';
+import { firebaseConfig } from '../firebase-config.js?v=202612112056';
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 
@@ -28,16 +28,28 @@ export const usernameOf = email => String(email || '').endsWith('@' + USER_DOMAI
 // Creates a sign-in account without touching the current session: a second Firebase app
 // with in-memory auth does the sign-up, then signs out. Returns the new user's uid.
 let creator = null;
-export async function createAccount(email, password) {
+async function creatorAuth() {
   if (!creator) {
     const { initializeApp } = await import(SDK + 'firebase-app.js');
     const app2 = initializeApp(firebaseConfig, 'account-creator');
     creator = A.initializeAuth(app2, { persistence: A.inMemoryPersistence });
   }
+  return creator;
+}
+export async function createAccount(email, password) {
+  await creatorAuth();
   const cred = await A.createUserWithEmailAndPassword(creator, email, password);
   const uid = cred.user.uid;
   await A.signOut(creator);
   return uid;
+}
+
+// المدرسة تعيّن كلمة مرور جديدة لحساب أنشأته ما دامت كلمته الأولية محفوظة (لم يغيّرها صاحبه):
+// تدخل بالكلمة الأولية في تطبيق ثانٍ منفصل، فتغيّرها ثم تخرج، دون أن تتأثر جلسة المدرسة.
+export async function resetAccountPassword(email, oldPassword, newPassword) {
+  await creatorAuth();
+  const cred = await A.signInWithEmailAndPassword(creator, email, oldPassword);
+  try { await A.updatePassword(cred.user, newPassword); } finally { await A.signOut(creator); }
 }
 
 // Lets the signed-in user change their password (re-authenticates first).
