@@ -1,5 +1,5 @@
 // تهيئة Firebase ودوال مشتركة للمصادقة وقاعدة البيانات
-import { firebaseConfig } from '../firebase-config.js?v=202612112110';
+import { firebaseConfig } from '../firebase-config.js?v=202612121833';
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 
@@ -52,6 +52,13 @@ export async function resetAccountPassword(email, oldPassword, newPassword) {
   try { await A.updatePassword(cred.user, newPassword); } finally { await A.signOut(creator); }
 }
 
+// المدير يحذف حساب الدخول نهائياً حين تكون كلمة مروره الأولية محفوظة: يدخل به في التطبيق الثاني ثم يحذفه.
+export async function deleteAccountAuth(email, password) {
+  await creatorAuth();
+  const cred = await A.signInWithEmailAndPassword(creator, email, password);
+  try { await A.deleteUser(cred.user); } catch (e) { await A.signOut(creator).catch(() => {}); throw e; }
+}
+
 // Lets the signed-in user change their password (re-authenticates first).
 export async function changePassword(current, next) {
   const u = auth.currentUser;
@@ -68,7 +75,9 @@ export function onUser(cb) {
     if (!u) return cb(null);
     try {
       const snap = await F.getDoc(F.doc(db, 'users', u.uid));
-      cb({ uid: u.uid, email: u.email, hasProfile: snap.exists(), ...(snap.exists() ? snap.data() : {}) });
+      // حساب حذفه المدير نهائياً (بقيت بيانات دخوله فقط): لا ملف له
+      const deleted = !snap.exists() && await F.getDoc(F.doc(db, 'deletedAccounts', u.uid)).then(d => d.exists(), () => false);
+      cb({ deleted, uid: u.uid, email: u.email, hasProfile: snap.exists(), ...(snap.exists() ? snap.data() : {}) });
     } catch (e) {
       cb({ uid: u.uid, email: u.email, hasProfile: false, error: e });
     }

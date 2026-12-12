@@ -1,12 +1,12 @@
 // لوحة التحكم: واجهة مختلفة لكل دور (طالب، معلم، مدرسة، مدير النظام)
-import { auth, configured, db, F, onUser, logout, errorText, createAccount, changePassword, resetAccountPassword, USER_DOMAIN, usernameOf } from './fb.js?v=202612112110';
-import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, WHATSAPP, planState, LINK_DAYS, newLinkCode, normCode, linkChild } from './ui.js?v=202612112110';
-import { pickQuestions, availableCount } from './exam-common.js?v=202612112110';
-import { readNoorFile, nameKey } from './noor.js?v=202612112110';
-import { advisorPanel } from './advisor.js?v=202612112110';
-import { commandRoom } from './command-room.js?v=202612112110';
-import { weeklyDialog } from './weekly.js?v=202612112110';
-import { questionStates, mistakesOf, challengeStreak } from './progress.js?v=202612112110';
+import { auth, configured, db, F, onUser, logout, errorText, createAccount, changePassword, resetAccountPassword, deleteAccountAuth, USER_DOMAIN, usernameOf } from './fb.js?v=202612121833';
+import { h, fmt, qN, sN, countAr, ROLES, STATUS, GRADES, SUBJECTS, dateText, toDate, downloadCSV, notConfiguredBox, PLANS, PAID_PLANS, TRIAL_DAYS, WHATSAPP, planState, LINK_DAYS, newLinkCode, normCode, linkChild } from './ui.js?v=202612121833';
+import { pickQuestions, availableCount } from './exam-common.js?v=202612121833';
+import { readNoorFile, nameKey } from './noor.js?v=202612121833';
+import { advisorPanel } from './advisor.js?v=202612121833';
+import { commandRoom } from './command-room.js?v=202612121833';
+import { weeklyDialog } from './weekly.js?v=202612121833';
+import { questionStates, mistakesOf, challengeStreak } from './progress.js?v=202612121833';
 const getToken = () => auth.currentUser.getIdToken();
 
 const BANK = window.NAFES_BANK || {};
@@ -573,6 +573,149 @@ function editMemberDialog(m, { creds = [], classMap = {}, onDone, students = [] 
   document.body.append(dlg);
   dlg.showModal();
   name.focus();
+}
+
+// ---------- الحذف النهائي للحسابات (مدير المنصة) ----------
+// يحذف الحساب وكل ما يخصه: ملفه، وبطاقة دخوله، ونتائجه، واختباراته، وروابط ولي الأمر ورموزه،
+// ويفك ارتباط طلابه به. ويحذف حساب الدخول نفسه إن كانت كلمة مروره الأولية محفوظة،
+// وإلا سجّله في deletedAccounts فيُمنع من الدخول وإعادة إنشاء ملفه.
+const qDocs = (c, field, op, val) => list(F.query(col(c), F.where(field, op, val))).catch(e => { console.warn(c, e); return []; });
+async function commitChunks(ops) {
+  for (let i = 0; i < ops.length; i += 400) {
+    const batch = F.writeBatch(db);
+    ops.slice(i, i + 400).forEach(fn => fn(batch));
+    await batch.commit();
+  }
+}
+// يجمع ما سيُحذف أو يُعدَّل لحساب واحد
+async function deletionPlan(u) {
+  const [results, tests, linksS, linksP, pCodes, jCodes, taught, created, members, space, credSnap] = await Promise.all([
+    qDocs('results', 'uid', '==', u.id),
+    qDocs('tests', 'ownerId', '==', u.id),
+    qDocs('parentLinks', 'studentId', '==', u.id),
+    qDocs('parentLinks', 'parentId', '==', u.id),
+    qDocs('parentCodes', 'studentId', '==', u.id),
+    qDocs('joinCodes', 'userId', '==', u.id),
+    u.role === 'teacher' ? qDocs('users', 'teacherIds', 'array-contains', u.id) : [],
+    u.role === 'teacher' ? qDocs('users', 'teacherId', '==', u.id) : [],
+    ['school', 'teacher'].includes(u.role) ? qDocs('users', 'schoolId', '==', u.id) : [],
+    F.getDoc(F.doc(db, 'schools', u.id)).catch(() => null),
+    F.getDoc(F.doc(db, 'credentials', u.id)).catch(() => null)
+  ]);
+  const links = [...new Map([...linksS, ...linksP].map(l => [l.id, l])).values()];
+  const students = [...new Map([...taught, ...created].filter(x => x.id !== u.id).map(x => [x.id, x])).values()];
+  const ownSchool = u.role === 'teacher' && u.schoolId && u.schoolId !== u.id
+    ? await F.getDoc(F.doc(db, 'schools', u.schoolId)).catch(() => null) : null;
+  return { results, tests, links, pCodes, jCodes, students, members: members.filter(x => x.id !== u.id),
+    space: space && space.exists() ? space : null, cred: credSnap && credSnap.exists() ? credSnap.data() : null,
+    ownSchool: ownSchool && ownSchool.exists() ? ownSchool : null };
+}
+// ينفّذ الحذف. withMembers: حذف أعضاء المدرسة (أو طلاب مساحة المعلم) نهائياً بدلاً من فك ارتباطهم
+async function deleteAccountForever(u, me, plan, { withMembers = false, progress = () => {} } = {}) {
+  const ref = (c, id) => F.doc(db, c, id);
+  if (plan.members.length && withMembers) {
+    let i = 0;
+    for (const m of plan.members) {
+      progress(`حذف الأعضاء ${fmt(++i)} من ${fmt(plan.members.length)}…`);
+      await deleteAccountForever(m, me, await deletionPlan(m), {});
+    }
+  }
+  progress('حذف البيانات المرتبطة…');
+  const ops = [];
+  plan.results.forEach(r => ops.push(b => b.delete(ref('results', r.id))));
+  plan.tests.forEach(t => ops.push(b => b.delete(ref('tests', t.id))));
+  plan.links.forEach(l => ops.push(b => b.delete(ref('parentLinks', l.id))));
+  plan.pCodes.forEach(c => ops.push(b => b.delete(ref('parentCodes', c.id))));
+  plan.jCodes.forEach(c => ops.push(b => b.delete(ref('joinCodes', c.id))));
+  // طلاب المعلم المحذوف: يبقون ويُفك ربطهم به
+  plan.students.filter(st => !(withMembers && plan.members.some(m => m.id === st.id))).forEach(st => {
+    const upd = { teacherIds: (st.teacherIds || []).filter(t => t !== u.id) };
+    if (st.teacherId === u.id) upd.teacherId = '';
+    ops.push(b => b.update(ref('users', st.id), upd));
+  });
+  // أعضاء المدرسة المحذوفة (إن لم يُحذفوا): يصبحون حسابات مستقلة
+  if (!withMembers) plan.members.forEach(m => ops.push(b => b.update(ref('users', m.id),
+    { schoolId: '', schoolName: '', section: '', teacherIds: [], ...(m.teacherId ? { teacherId: '' } : {}) })));
+  // إزالة المعلم من فصول مدرسته
+  if (plan.ownSchool) {
+    const ct = plan.ownSchool.data().classTeachers || {};
+    if (Object.values(ct).some(l => (l || []).includes(u.id))) {
+      const next = Object.fromEntries(Object.entries(ct).map(([k, l]) => [k, (l || []).filter(t => t !== u.id)]).filter(([, l]) => l.length));
+      ops.push(b => b.update(ref('schools', plan.ownSchool.id), { classTeachers: next }));
+    }
+  }
+  await commitChunks(ops);
+  // حساب الدخول
+  progress('حذف حساب الدخول…');
+  let authDeleted = false;
+  if (plan.cred && plan.cred.password && u.email) {
+    try { await deleteAccountAuth(u.email, plan.cred.password); authDeleted = true; }
+    catch (e) { console.warn('auth delete failed', e); }
+  }
+  const last = F.writeBatch(db);
+  if (!authDeleted) last.set(ref('deletedAccounts', u.id), { email: u.email || '', name: u.name || '', role: u.role || '', by: me.uid, deletedAt: F.serverTimestamp() });
+  if (plan.cred) last.delete(ref('credentials', u.id));
+  if (plan.space) last.delete(ref('schools', u.id));
+  last.delete(ref('users', u.id));
+  await last.commit();
+  return { authDeleted };
+}
+
+function deleteUserDialog(u, me, onDone) {
+  const msg = h('p', { class: 'form__msg', role: 'status', 'aria-live': 'polite' });
+  const summary = h('div', { class: 'del-summary' }, h('p', { class: 'muted' }, 'جارٍ حصر البيانات المرتبطة…'));
+  const membersOpt = h('input', { type: 'checkbox', id: 'delMembers' });
+  const membersBox = h('label', { class: 'check-line', hidden: true }, membersOpt, h('span', { id: 'delMembersText' }));
+  const typed = h('input', { type: 'text', id: 'delConfirm', autocomplete: 'off', placeholder: 'اكتب: حذف' });
+  const go = h('button', { type: 'submit', class: 'btn btn--danger', id: 'delGo', disabled: true }, '🗑 حذف نهائي');
+  const form = h('form', { class: 'add-form' },
+    h('p', null, 'سيُحذف حساب ', h('strong', null, u.name || '—'), ' (', h('span', { dir: 'ltr' }, userId(u)), ` — ${ROLES[u.role] || u.role}) نهائياً ولا يمكن التراجع.`),
+    summary, membersBox,
+    h('label', null, 'للتأكيد اكتب كلمة «حذف»', typed),
+    h('div', { class: 'add-form__actions' }, go, h('button', { type: 'button', class: 'btn btn--ghost', onclick: () => dlg.close() }, 'إلغاء')), msg);
+  const dlg = h('dialog', { class: 'dlg', id: 'deleteUserDlg' }, h('h2', null, '🗑 حذف الحساب نهائياً'), form);
+  let plan = null, busy = false;
+  const ready = () => { go.disabled = busy || !plan || typed.value.trim() !== 'حذف'; };
+  typed.addEventListener('input', ready);
+  deletionPlan(u).then(p => {
+    plan = p;
+    const li = (n, t) => n ? h('li', null, fmt(`${t}: ${n}`)) : null;
+    summary.replaceChildren(
+      h('p', null, 'سيُحذف معه:'),
+      h('ul', { class: 'del-list' },
+        h('li', null, 'ملف الحساب وبيانات دخوله'),
+        li(p.results.length, 'نتائج الاختبارات'), li(p.tests.length, 'الاختبارات التي أنشأها'),
+        li(p.links.length, 'روابط أولياء الأمور'), p.space && u.role === 'school' ? h('li', null, 'مستند المدرسة واشتراكها') : null,
+        p.space && u.role === 'teacher' ? h('li', null, 'مساحة المعلم واشتراكها') : null),
+      p.students.length ? h('p', { class: 'muted' }, fmt(`يبقى طلابه (${p.students.length}) ويُفك ربطهم به فقط.`)) : null,
+      h('p', { class: 'muted em-note' }, p.cred
+        ? '🔑 كلمة المرور الأولية محفوظة، فيُحذف حساب الدخول نفسه نهائياً.'
+        : '🔑 صاحب الحساب يدير كلمة مروره، فلا يمكن حذف بريده من خدمة الدخول عبر المتصفح؛ سيُمنع من الدخول وإعادة إنشاء الحساب. لإزالة البريد تماماً احذفه أيضاً من Firebase Console ← Authentication.'));
+    if (p.members.length) {
+      membersBox.hidden = false;
+      membersBox.querySelector('#delMembersText').textContent = fmt(`حذف حسابات أعضائها (${p.members.length}) نهائياً أيضاً. بدون ذلك يصبحون حسابات مستقلة غير مرتبطة بمدرسة.`);
+    }
+    ready();
+  }).catch(e => { console.error(e); summary.replaceChildren(h('p', { class: 'form__msg err' }, errorText(e))); });
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (go.disabled) return;
+    const say = (t, cls = '') => { msg.textContent = t; msg.className = 'form__msg ' + cls; };
+    busy = true; ready(); typed.disabled = true; membersOpt.disabled = true;
+    try {
+      const { authDeleted } = await deleteAccountForever(u, me, plan, { withMembers: membersOpt.checked, progress: t => say(t) });
+      say(authDeleted ? '✔ حُذف الحساب وكل بياناته نهائياً.' : '✔ حُذف الحساب وبياناته، ومُنع من الدخول.', 'ok');
+      onDone && onDone({ removed: [u.id, ...(membersOpt.checked ? plan.members.map(m => m.id) : [])], detached: membersOpt.checked ? [] : plan.members.map(m => m.id), unlinked: plan.students.map(s => s.id) });
+      setTimeout(() => dlg.close(), 1500);
+    } catch (err) {
+      console.error(err); say(errorText(err), 'err');
+      busy = false; typed.disabled = false; membersOpt.disabled = false; ready();
+    }
+  });
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
+  typed.focus();
 }
 
 // ---------- ولي الأمر ----------
@@ -1481,6 +1624,15 @@ async function adminView(me) {
 
   const syncSchool = u => { if (u.role === 'school' && schools[u.id]) schools[u.id].status = u.status; };
   const rerender = () => { users.forEach(syncSchool); renderTab(); };
+  // بعد الحذف النهائي: إزالة الحسابات المحذوفة ونتائجها من البيانات المعروضة
+  const afterDelete = ({ removed, detached }) => {
+    const gone = new Set(removed);
+    for (let i = users.length - 1; i >= 0; i--) if (gone.has(users[i].id)) { delete usersById[users[i].id]; users.splice(i, 1); }
+    for (let i = results.length - 1; i >= 0; i--) if (gone.has(results[i].uid)) results.splice(i, 1);
+    for (let i = schoolDocs.length - 1; i >= 0; i--) if (gone.has(schoolDocs[i].id)) { delete schools[schoolDocs[i].id]; schoolDocs.splice(i, 1); }
+    detached.forEach(id => { const m = usersById[id]; if (m) Object.assign(m, { schoolId: '', schoolName: '', section: '', teacherIds: [] }); });
+    rerender();
+  };
 
   const tabsBar = h('div', { class: 'quiz__tabs dash__tabs', role: 'tablist' });
   function renderTabs() {
@@ -1594,7 +1746,9 @@ async function adminView(me) {
         table([
           ['الاسم', u => u.name], ['اسم المستخدم / البريد', u => h('span', { dir: 'ltr' }, userId(u))], ['الدور', roleSelect],
           ['المدرسة', schoolOf], ['التفاصيل', u => u.role === 'student' ? gradeText(u.grade) : u.role === 'teacher' ? (SUBJECTS[u.subject] || '—') : '—'],
-          ['الحالة', u => badge(u.status)], ['التسجيل', u => dateText(u.createdAt)], ['الإجراء', u => statusActions(u, rerender, me)]
+          ['الحالة', u => badge(u.status)], ['التسجيل', u => dateText(u.createdAt)],
+          ['الإجراء', u => u.id === me.uid ? statusActions(u, rerender, me) : h('div', { class: 'row-actions' }, statusActions(u, rerender, me),
+            h('button', { type: 'button', class: 'btn btn--xs btn--danger', 'data-del': u.id, onclick: () => deleteUserDialog(u, me, afterDelete) }, '🗑 حذف نهائي'))]
         ], rows, 'لا يوجد مستخدمون مطابقون.'))];
     },
     schools() {
@@ -1687,6 +1841,11 @@ if (!configured) {
       h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: passwordDialog }, 'كلمة المرور'),
       h('button', { type: 'button', class: 'btn btn--xs btn--ghost', onclick: logout }, 'خروج'));
 
+    if (me.deleted) {
+      return show(message('🗑', 'تم حذف هذا الحساب',
+        'حذفت إدارة المنصة هذا الحساب نهائياً، فلم يعد بالإمكان استخدامه. للاستفسار تواصل مع إدارة المنصة.',
+        h('button', { type: 'button', class: 'btn btn--primary', onclick: logout }, 'خروج')));
+    }
     if (!me.hasProfile) {
       return show(message('⚠️', 'لم يكتمل إنشاء حسابك',
         'تم إنشاء حساب الدخول لكن تعذّر حفظ بياناتك. تواصل مع إدارة المنصة لإكمال التسجيل.'));

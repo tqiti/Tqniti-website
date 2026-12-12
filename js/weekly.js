@@ -1,8 +1,8 @@
 // التقرير الأسبوعي للأسرة: نشاط الطالب في آخر ٧ أيام مقارنة بالأسبوع السابق،
 // ونقاط القوة والمهارات التي تحتاج إلى دعم، وتدريبات منزلية مقترحة بروابط مباشرة.
 // يُطبع أو يُرسل عبر واتساب. يعتمد على نتائج الطالب فقط، فيعمل لولي الأمر والمعلم والمدرسة والطالب.
-import { h, fmt, qN, GRADES, SUBJECTS, toDate, dateText } from './ui.js?v=202612112110';
-import { questionStates, mistakesOf, challengeStreak } from './progress.js?v=202612112110';
+import { h, fmt, qN, GRADES, SUBJECTS, toDate, dateText } from './ui.js?v=202612121833';
+import { questionStates, mistakesOf, challengeStreak } from './progress.js?v=202612121833';
 
 const DAY = 864e5;
 const BANK = () => window.NAFES_BANK || {};

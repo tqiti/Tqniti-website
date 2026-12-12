@@ -46,7 +46,9 @@ service cloud.firestore {
       );
 
       // التسجيل الذاتي: لا يمكن لأحد أن يسجّل نفسه مديراً، والطالب وحده يُفعَّل مباشرة
+      // ولا يعيد من حذف المدير حسابه نهائياً إنشاء ملفه (deletedAccounts)
       allow create: if signedIn() && request.auth.uid == uid
+        && !exists(/databases/$(database)/documents/deletedAccounts/$(uid))
         && request.resource.data.keys().hasOnly(['name', 'email', 'phone', 'role', 'status', 'schoolId', 'schoolName', 'grade', 'subject', 'city', 'stage', 'createdAt'])
         && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 100
         && request.resource.data.email == request.auth.token.email
@@ -98,8 +100,10 @@ service cloud.firestore {
         && request.resource.data.email == request.resource.data.username + '@accounts.enjaz.invalid';
 
       allow update: if
-        // المدير: تغيير الدور والحالة لأي مستخدم
-        (isAdmin() && changedOnly(['role', 'status']) && request.resource.data.role in ['student', 'teacher', 'school', 'admin'])
+        // المدير: تغيير الدور والحالة لأي مستخدم، وفك ارتباطه بمعلم أو مدرسة محذوفة (عند الحذف النهائي)
+        (isAdmin() && changedOnly(['role', 'status', 'teacherIds', 'teacherId', 'schoolId', 'schoolName', 'section'])
+          && request.resource.data.role in ['student', 'teacher', 'school', 'admin', 'parent']
+          && request.resource.data.get('teacherIds', []) is list && request.resource.data.get('teacherIds', []).size() <= 20)
         // المدرسة: قبول أو إيقاف معلميها وطلابها، وربط كل طالب بمعلميه، وتعديل الاسم والصف والفصل والمادة
         || (isRole('school') && resource.data.schoolId == request.auth.uid
             && resource.data.role in ['teacher', 'student']
@@ -153,7 +157,8 @@ service cloud.firestore {
         && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 120
         && request.resource.data.createdAt == request.time
         && getAfter(/databases/$(database)/documents/users/$(sid)).data.role == 'teacher';
-      allow update: if (isAdmin() && changedOnly(['status', 'plan', 'planUntil', 'requestedPlan'])
+      allow update: if (isAdmin() && changedOnly(['status', 'plan', 'planUntil', 'requestedPlan', 'classTeachers'])
+          && request.resource.data.get('classTeachers', {}) is map
           && (!('plan' in request.resource.data) || (request.resource.data.plan in planKeys() && request.resource.data.planUntil is timestamp)))
         // المدرسة تطلب باقة أو ترقية، والتفعيل من الإدارة
         || ((isRole('school') || isRole('teacher')) && request.auth.uid == sid && changedOnly(['requestedPlan'])
@@ -269,8 +274,8 @@ service cloud.firestore {
       // ---------- ربط ولي الأمر بابنه ----------
     // ينشئ الطالب رمز ربط سرياً صالحاً ٧ أيام، ويدخله ولي الأمر فيُنشأ الربط. يحذف الطالب أو ولي الأمر الربط متى شاء.
     match /parentCodes/{code} {
-      allow get: if isRole('parent') || (signedIn() && resource.data.studentId == request.auth.uid);
-      allow list: if signedIn() && resource.data.studentId == request.auth.uid;
+      allow get: if isRole('parent') || isAdmin() || (signedIn() && resource.data.studentId == request.auth.uid);
+      allow list: if isAdmin() || (signedIn() && resource.data.studentId == request.auth.uid);
       allow create: if isRole('student') && code.size() >= 8
         && request.resource.data.keys().hasOnly(['studentId', 'studentName', 'expiresAt', 'createdAt'])
         && request.resource.data.studentId == request.auth.uid
@@ -278,12 +283,12 @@ service cloud.firestore {
         && request.resource.data.expiresAt is timestamp
         && request.resource.data.expiresAt <= request.time + duration.value(8, 'd');
       allow update: if false;
-      allow delete: if signedIn() && resource.data.studentId == request.auth.uid;
+      allow delete: if isAdmin() || (signedIn() && resource.data.studentId == request.auth.uid);
     }
     // رمز انضمام: ينشئه المعلم أو الطالب غير المرتبط بمدرسة، ويعطيه لمدرسته لتضمّه إليها
     match /joinCodes/{code} {
-      allow get: if isRole('school') || (signedIn() && resource.data.userId == request.auth.uid);
-      allow list: if signedIn() && resource.data.userId == request.auth.uid;
+      allow get: if isRole('school') || isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow list: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
       allow create: if signedIn() && code.size() >= 8
         && me().role in ['teacher', 'student'] && me().schoolId == '' && me().status in ['active', 'pending']
         && request.resource.data.keys().hasOnly(['userId', 'name', 'role', 'subject', 'grade', 'expiresAt', 'createdAt'])
@@ -296,7 +301,7 @@ service cloud.firestore {
         && request.resource.data.expiresAt is timestamp
         && request.resource.data.expiresAt <= request.time + duration.value(8, 'd');
       allow update: if false;
-      allow delete: if signedIn() && resource.data.userId == request.auth.uid;
+      allow delete: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
     }
     match /parentLinks/{lid} {
       allow read: if signedIn() && (resource.data.parentId == request.auth.uid || resource.data.studentId == request.auth.uid || isAdmin());
@@ -309,6 +314,18 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/parentCodes/$(request.resource.data.code)).data.expiresAt > request.time;
       allow update: if false;
       allow delete: if signedIn() && (resource.data.parentId == request.auth.uid || resource.data.studentId == request.auth.uid || isAdmin());
+    }
+
+    // ---------- الحسابات المحذوفة نهائياً ----------
+    // يسجّلها المدير عند الحذف النهائي لحساب لا يستطيع حذف بيانات دخوله من المتصفح، فيُمنع من إعادة إنشاء ملفه
+    match /deletedAccounts/{uid} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['email', 'name', 'role', 'by', 'deletedAt'])
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.deletedAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin();
     }
   }
 }
